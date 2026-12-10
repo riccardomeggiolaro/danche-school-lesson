@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'storage.dart';
 
 class Session extends ChangeNotifier {
   final Api api = Api();
-  final _storage = const FlutterSecureStorage();
+  final _storage = KeyValueStore();
   Me? me;
   bool ready = false;
 

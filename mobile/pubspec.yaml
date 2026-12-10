@@ -43,6 +43,7 @@ dependencies:
   chewie: ^1.11.3
   intl: any
   wakelock_plus: ^1.4.0
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
