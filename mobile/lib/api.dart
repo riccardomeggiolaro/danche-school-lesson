@@ -188,6 +188,9 @@ class Api {
   Future<NewStudentResult> resendStudentInvite(int id) async =>
       NewStudentResult.fromJson(await post('/student-invites/$id/resend'));
   Future<void> cancelStudentInvite(int id) => delete('/student-invites/$id');
+  Future<AccountLookup> accountLookup(int schoolId, String email) async =>
+      AccountLookup.fromJson(await get('/schools/$schoolId/account-lookup'
+          '?email=${Uri.encodeQueryComponent(email)}'));
   Future<List<MyStudentInvite>> myStudentInvites() async =>
       (await get('/me/student-invites') as List)
           .map((j) => MyStudentInvite.fromJson(j))

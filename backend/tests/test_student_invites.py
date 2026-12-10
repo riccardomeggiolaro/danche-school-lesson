@@ -168,3 +168,21 @@ def test_student_in_more_schools(client, login, register, outbox):
     assert client.get(link["url"]).content == b"%PDF-1.4 x"
     assert client.post(f"/api/document-types/{t2}/mine/from/{d2}", headers=student).status_code == 400
     assert client.post(f"/api/document-types/{t2}/mine/from/{d1}", headers=other_teacher).status_code in (403, 404)
+
+
+def test_account_lookup_fills_name(client, login, register, outbox):
+    school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
+    register("mario@example.com")  # nome "mario"
+    url = f"/api/schools/{sid}/account-lookup"
+    assert client.get(url, params={"email": "nessuno@example.com"}, headers=teacher).json() == {
+        "exists": False, "name": "", "role_here": None}
+    r = client.get(url, params={"email": " Mario@Example.com "}, headers=teacher).json()
+    assert r == {"exists": True, "name": "mario", "role_here": None}
+    assert client.get(url, params={"email": "teacher@example.com"}, headers=teacher).json()["role_here"] == "teacher"
+    student = register("x@example.com", course_code=course["enroll_code"])
+    assert client.get(url, params={"email": "mario@example.com"}, headers=student).status_code == 403
+    # L'invito usa il nome dell'account, non quello scritto.
+    r = client.post(f"/api/schools/{sid}/students", json={
+        "name": "Altro Nome", "email": "mario@example.com", "course_ids": [course["id"]]}, headers=teacher)
+    assert r.json()["invite"]["name"] == "mario"

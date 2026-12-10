@@ -22,6 +22,7 @@ from ..models import (
     User,
 )
 from ..schemas import (
+    AccountLookupOut,
     InviteLookupOut,
     MyStudentInviteOut,
     NewStudentIn,
@@ -218,7 +219,8 @@ def new_student(
                 break
         inv = StudentInvite(school_id=school_id, email=email, code=code)
         db.add(inv)
-    inv.name = data.name.strip()
+    # Chi ha già un account tiene il suo nome.
+    inv.name = existing.name if existing is not None else data.name.strip()
     inv.course_ids = ",".join(str(c.id) for c in courses)
     inv.visible_from = data.visible_from or date.today()
     inv.active_until = data.active_until
@@ -231,6 +233,26 @@ def new_student(
         status="invited", email_sent=sent, email_error=error,
         invite=_out(inv, base, existing is not None),
     )
+
+
+@router.get("/schools/{school_id}/account-lookup", response_model=AccountLookupOut)
+def account_lookup(
+    school_id: int, email: str = Query(min_length=3, max_length=255),
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """L'insegnante scrive l'email: se ha già un account precompiliamo il nome."""
+    require_school_role(db, user, school_id, *STAFF_ROLES)
+    found = db.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
+    if found is None:
+        return AccountLookupOut(exists=False)
+    role = None
+    if found.is_superadmin:
+        role = Role.admin.value
+    else:
+        m = db.scalar(select(Membership).where(
+            Membership.user_id == found.id, Membership.school_id == school_id))
+        role = m.role.value if m else None
+    return AccountLookupOut(exists=True, name=found.name, role_here=role)
 
 
 @router.get("/schools/{school_id}/student-invites", response_model=list[StudentInviteOut])

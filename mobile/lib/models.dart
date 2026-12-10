@@ -364,6 +364,19 @@ class InviteLookup {
   final bool existingAccount;
 }
 
+/// Risposta di "l'email ha già un account?" nel modulo Nuovo studente.
+class AccountLookup {
+  final bool exists;
+  final String name;
+
+  /// Ruolo che ha già nella scuola (null se non ne fa parte).
+  final Role? roleHere;
+  AccountLookup.fromJson(Map<String, dynamic> j)
+      : exists = j['exists'],
+        name = j['name'] ?? '',
+        roleHere = j['role_here'] == null ? null : roleFrom(j['role_here']);
+}
+
 /// Invito di una scuola ricevuto da chi ha già un account.
 class MyStudentInvite {
   final int id;

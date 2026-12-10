@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +31,58 @@ class _NewStudentScreenState extends State<NewStudentScreen> {
   DateTime? _activeUntil;
   bool _busy = false;
 
+  /// L'email scritta ha già un account: il nome è il suo e non si cambia.
+  AccountLookup? _account;
+  Timer? _debounce;
+  String _checked = '';
+
+  void _emailChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _checkEmail);
+  }
+
+  Future<void> _checkEmail() async {
+    final email = _email.text.trim().toLowerCase();
+    final key = '${_school.id}|$email';
+    if (key == _checked) return;
+    _checked = key;
+    final wasAccount = _account?.exists == true;
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() {
+        _account = null;
+        if (wasAccount) _name.clear();
+      });
+      return;
+    }
+    try {
+      final found =
+          await context.read<Session>().api.accountLookup(_school.id, email);
+      if (!mounted || _email.text.trim().toLowerCase() != email) return;
+      setState(() {
+        _account = found;
+        if (found.exists) {
+          _name.text = found.name;
+        } else if (wasAccount) {
+          _name.clear();
+        }
+      });
+    } catch (_) {
+      // Se il controllo non riesce si scrive il nome a mano.
+    }
+  }
+
+  String? get _accountHint {
+    final a = _account;
+    if (a == null || !a.exists) {
+      return 'Gli arriverà il codice per completare l\'iscrizione';
+    }
+    return switch (a.roleHere) {
+      null => 'Ha già un account: dovrà solo accettare l\'invito nell\'app',
+      Role.student => 'È già studente della scuola: verrà aggiunto ai corsi',
+      _ => null,
+    };
+  }
+
   @override
   void initState() {
     super.initState();
@@ -37,6 +91,7 @@ class _NewStudentScreenState extends State<NewStudentScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _name.dispose();
     _email.dispose();
     super.dispose();
@@ -175,28 +230,42 @@ class _NewStudentScreenState extends State<NewStudentScreen> {
                   : (id) {
                       _school = widget.schools.firstWhere((s) => s.id == id);
                       _loadCourses();
+                      _checkEmail();
                     },
             ),
           TextFormField(
-            controller: _name,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Nome e cognome'),
-            validator: (v) =>
-                (v ?? '').trim().isEmpty ? 'Inserisci il nome' : null,
-          ),
-          TextFormField(
             controller: _email,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
+            onChanged: _emailChanged,
+            decoration: InputDecoration(
                 labelText: 'Email',
-                helperText:
-                    'Gli arriverà il codice per completare l\'iscrizione'),
+                helperText: _accountHint,
+                errorText: _account?.exists == true &&
+                        _account!.roleHere != null &&
+                        _account!.roleHere != Role.student
+                    ? 'È un insegnante di questa scuola'
+                    : null),
             validator: (v) {
               final t = (v ?? '').trim();
               return t.contains('@') && t.contains('.')
                   ? null
                   : 'Email non valida';
             },
+          ),
+          TextFormField(
+            controller: _name,
+            readOnly: _account?.exists == true,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: 'Nome e cognome',
+              helperText:
+                  _account?.exists == true ? 'Nome del suo account' : null,
+              suffixIcon: _account?.exists == true
+                  ? const Icon(Icons.verified_user_outlined)
+                  : null,
+            ),
+            validator: (v) =>
+                (v ?? '').trim().isEmpty ? 'Inserisci il nome' : null,
           ),
           header('Corsi'),
           if (courses == null)

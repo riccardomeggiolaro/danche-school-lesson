@@ -207,6 +207,15 @@ class InviteLookupOut(BaseModel):
     existing_account: bool = False
 
 
+class AccountLookupOut(BaseModel):
+    """Per il modulo "Nuovo studente": l'email ha già un account?"""
+
+    exists: bool
+    name: str = ""
+    # Ruolo che ha già in questa scuola (student/teacher/admin), se ne ha uno.
+    role_here: str | None = None
+
+
 class MyStudentInviteOut(BaseModel):
     """Invito ricevuto da chi ha già un account: lo accetta o rifiuta nell'app."""
 
