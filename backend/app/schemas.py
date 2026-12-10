@@ -1,19 +1,9 @@
 from datetime import date, datetime
-from urllib.parse import urlparse
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from .models import Role
-
-VIDEO_EXTENSIONS = {".mp4": "mp4", ".m4v": "mp4", ".m3u8": "hls"}
-
-
-def video_kind(url: str) -> str | None:
-    path = urlparse(url).path.lower()
-    for ext, kind in VIDEO_EXTENSIONS.items():
-        if path.endswith(ext):
-            return kind
-    return None
 
 
 class ORM(BaseModel):
@@ -140,13 +130,17 @@ class LessonIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=4000)
     lesson_date: date
-    video_url: str = Field(min_length=8, max_length=4000)
+    # "link": serve video_url. "upload": il file si carica dopo con PUT /lessons/{id}/video.
+    source: Literal["link", "upload"] = "link"
+    video_url: str | None = Field(default=None, min_length=8, max_length=4000)
 
 
 class LessonPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     lesson_date: date | None = None
+    # Passare a "link" con un video_url elimina l'eventuale file caricato.
+    source: Literal["link", "upload"] | None = None
     video_url: str | None = Field(default=None, min_length=8, max_length=4000)
 
 
@@ -157,10 +151,18 @@ class LessonOut(BaseModel):
     description: str
     lesson_date: date
     created_at: datetime
+    source: str
+    # mp4 | hls | youtube | vimeo | drive | web | upload; None = video non ancora caricato
+    video_kind: str | None
     # Solo per admin e insegnanti (per modificarla).
     video_url: str | None = None
+    video_size: int | None = None
 
 
 class PlaybackOut(BaseModel):
+    # Per i video caricati è un percorso relativo al server (/api/...).
     url: str
-    kind: str  # "mp4" | "hls"
+    kind: str  # mp4 | hls | youtube | vimeo | drive | web
+    video_id: str | None = None
+    # Link originale, per aprirlo fuori dall'app se il servizio non si lascia incorporare.
+    original_url: str | None = None

@@ -2,6 +2,7 @@ import enum
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -115,9 +116,14 @@ class Lesson(Base):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     lesson_date: Mapped[date] = mapped_column(Date, index=True)
-    # URL del video sul cloud dell'insegnante: non viene mai elencato agli
-    # studenti, solo restituito dall'endpoint di riproduzione.
-    video_url: Mapped[str] = mapped_column(Text)
+    # "link": video su un servizio esterno (video_url).
+    # "upload": file caricato sul server (video_file, dentro MEDIA_DIR/videos).
+    # Né il link né il file vengono elencati agli studenti: li dà solo
+    # l'endpoint di riproduzione.
+    source: Mapped[str] = mapped_column(String(10), default="link")
+    video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    video_file: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    video_size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

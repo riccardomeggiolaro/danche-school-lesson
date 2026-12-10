@@ -3,14 +3,15 @@
 App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuole.
 
 - Gli **insegnanti** aggiungono a un corso della loro scuola una lezione con titolo, data e il
-  **link al video**, che resta sul loro cloud: il server non ospita né trasmette i video.
-- Gli **studenti** si iscrivono al corso con un codice e guardano le lezioni in streaming dentro
-  l'app: nessun pulsante di download e il link non viene mai mostrato.
+  video: **caricano il file** (mp4, mov, m4v, webm) sul server oppure incollano un **link**
+  (YouTube, Vimeo, Google Drive, file diretto o qualsiasi pagina).
+- Gli **studenti** si iscrivono al corso con un codice e guardano le lezioni dentro l'app,
+  senza vedere il link.
 
 ```
- app Flutter ──HTTPS──▶ Caddy ──▶ API FastAPI ──▶ PostgreSQL
-      │                         (utenti, scuole, corsi, link)
-      └──── streaming diretto ────▶ cloud dell'insegnante (.mp4 / .m3u8)
+ app Flutter ──HTTPS──▶ Caddy ──▶ API FastAPI ──▶ PostgreSQL (utenti, scuole, corsi, lezioni)
+      │                              └──▶ volume media (video caricati, streaming con link a scadenza)
+      └──── link esterni ────▶ YouTube / Vimeo / Drive / altri siti
 ```
 
 ## Ruoli e accessi
@@ -29,20 +30,27 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 
 ## I video
 
-L'insegnante incolla un link **https diretto** a:
+Nel form della lezione l'insegnante sceglie tra:
 
-- un file `.mp4` / `.m4v`, oppure
-- una playlist HLS `.m3u8` (consigliata per video lunghi: qualità adattiva).
+- **Carica file**: il video (`.mp4`, `.mov`, `.m4v`, `.webm`) va sul server, nel volume `media`.
+  Lo streaming parte dal server con un link valido qualche ora e solo per chi può vedere il
+  corso; il player dell'app non offre download. Limite di dimensione: `MAX_UPLOAD_MB`
+  (default 4096). Eliminando la lezione, il corso o la scuola il file viene cancellato.
+  Spazio disco e banda sono a carico del server: un'ora di video in 1080p pesa 1–3 GB.
+- **Link** (`https`), riconosciuto in automatico:
 
-Va bene qualunque spazio che dia un link diretto al file, ad esempio un bucket S3 / Cloudflare R2 /
-Backblaze B2, Bunny Storage, un NAS esposto in https, Dropbox (link condiviso con `?raw=1` al posto
-di `?dl=0`). **Google Drive e OneDrive di solito non danno un link diretto al file**, quindi l'app
-non li accetta: il link di condivisione apre una pagina web, non il video.
+| Link | Riproduzione nell'app |
+|---|---|
+| file diretto `.mp4` / `.webm` / `.mov`, playlist `.m3u8` | player nativo |
+| YouTube (anche "non in elenco") | player YouTube |
+| Vimeo (anche link privati con hash) | player Vimeo |
+| Google Drive (condiviso "chiunque abbia il link") | anteprima di Drive |
+| qualsiasi altra pagina (OneDrive, Dropbox, …) | pagina aperta dentro l'app |
 
-Il blocco del download è "di comodità": l'app non mostra il link né offre il download, e il server
-dà il link solo a chi è iscritto al corso, ma chi intercetta il traffico del telefono può comunque
-ricavarlo. Per una protezione vera servono link firmati a scadenza (es. Bunny Stream, Cloudflare
-Stream), che si possono aggiungere in seguito.
+Con i link il blocco del download dipende dal servizio: Drive, per esempio, mostra il proprio
+pulsante di download se l'insegnante non lo disattiva nelle impostazioni di condivisione. Per le
+pagine generiche e per Drive l'app offre anche "Apri fuori dall'app", nel caso il sito non si
+lasci incorporare.
 
 ## Prova in rete locale (PC Linux + telefono Android)
 
@@ -66,7 +74,7 @@ Altri comandi: `./prova.sh ferma`, `./prova.sh reset` (cancella i dati di prova)
 `./prova.sh log`, `./prova.sh stato`. Porta diversa: `PORTA=9000 ./prova.sh`.
 
 Se il telefono non si collega, lo script segnala se il firewall blocca la porta
-(es. `sudo ufw allow 8000/tcp`). Per un video di prova serve un link https diretto a un `.mp4`.
+(es. `sudo ufw allow 8000/tcp`).
 
 L'APK di prova si compila con:
 
@@ -166,6 +174,8 @@ cambierà conviene introdurre Alembic per le migrazioni.
 
 ## Limiti di questa prima versione
 
+- I video caricati non vengono ricompressi: conviene caricarli già in mp4 (H.264) a una
+  risoluzione ragionevole.
 - Nessun recupero password via email (l'admin può rimuovere e reinvitare).
 - Nessun limite ai tentativi di login.
 - Nessuna notifica push per le nuove lezioni.

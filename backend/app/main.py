@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 
 from . import models  # noqa: F401  (registra le tabelle)
 from .config import get_settings
@@ -12,8 +12,24 @@ from .routers import auth, courses, lessons, schools
 from .security import hash_password
 
 
+def upgrade_schema() -> None:
+    """Aggiunge le colonne nuove alle tabelle create da versioni precedenti."""
+    columns = {c["name"] for c in inspect(engine).get_columns("lessons")}
+    big = "BIGINT" if engine.dialect.name == "postgresql" else "INTEGER"
+    with engine.begin() as conn:
+        if "source" not in columns:
+            conn.execute(text("ALTER TABLE lessons ADD COLUMN source VARCHAR(10) DEFAULT 'link' NOT NULL"))
+        if "video_file" not in columns:
+            conn.execute(text("ALTER TABLE lessons ADD COLUMN video_file VARCHAR(80)"))
+        if "video_size" not in columns:
+            conn.execute(text(f"ALTER TABLE lessons ADD COLUMN video_size {big}"))
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE lessons ALTER COLUMN video_url DROP NOT NULL"))
+
+
 def bootstrap() -> None:
     Base.metadata.create_all(engine)
+    upgrade_schema()
     s = get_settings()
     if not (s.superadmin_email and s.superadmin_password):
         return

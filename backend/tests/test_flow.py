@@ -45,7 +45,7 @@ def test_full_flow(client, login, register):
     lessons = client.get(f"/api/courses/{course['id']}/lessons", headers=student).json()
     assert len(lessons) == 1 and lessons[0]["video_url"] is None
     play = client.get(f"/api/lessons/{lesson['id']}/play", headers=student).json()
-    assert play == {"url": VIDEO, "kind": "mp4"}
+    assert (play["url"], play["kind"]) == (VIDEO, "mp4")
 
     mine = client.get("/api/me/courses", headers=student).json()
     assert [c["name"] for c in mine] == ["Hip hop"]
@@ -89,17 +89,26 @@ def test_other_school_isolated(client, login, register):
 
 def test_video_url_validation(client, login, register):
     _, _, teacher, course = setup_school(client, login, register)
-    for bad in ("http://x.com/a.mp4", "https://drive.google.com/file/d/abc/view", "ftp://x/a.mp4"):
+    for bad in ("http://x.com/a.mp4", "ftp://x/a.mp4", "non un link"):
         r = client.post(f"/api/courses/{course['id']}/lessons", json={
             "title": "x", "lesson_date": "2026-12-01", "video_url": bad,
         }, headers=teacher)
         assert r.status_code == 422, bad
-    r = client.post(f"/api/courses/{course['id']}/lessons", json={
-        "title": "x", "lesson_date": "2026-12-01", "video_url": "https://x.com/live/master.M3U8",
-    }, headers=teacher)
-    assert r.status_code == 201
-    play = client.get(f"/api/lessons/{r.json()['id']}/play", headers=teacher).json()
-    assert play["kind"] == "hls"
+    cases = {
+        "https://x.com/live/master.M3U8": "hls",
+        "https://youtu.be/dQw4w9WgXcQ": "youtube",
+        "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing": "drive",
+        "https://vimeo.com/123456789/abcdef1234": "vimeo",
+        "https://onedrive.live.com/embed?resid=ABC": "web",
+    }
+    for url, kind in cases.items():
+        r = client.post(f"/api/courses/{course['id']}/lessons", json={
+            "title": "x", "lesson_date": "2026-12-01", "video_url": url,
+        }, headers=teacher)
+        assert r.status_code == 201, r.text
+        assert r.json()["video_kind"] == kind
+        play = client.get(f"/api/lessons/{r.json()['id']}/play", headers=teacher).json()
+        assert play["kind"] == kind and play["original_url"] == url
 
 
 def test_last_admin_protected(client, login, register):

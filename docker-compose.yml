@@ -25,6 +25,10 @@ services:
       SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL}
       SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD}
       INVITE_VALID_DAYS: ${INVITE_VALID_DAYS:-14}
+      MEDIA_DIR: /data/media
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
+    volumes:
+      - media:/data/media
 
   web:
     build:
@@ -44,5 +48,6 @@ services:
 
 volumes:
   db:
+  media:
   caddy_data:
   caddy_config:

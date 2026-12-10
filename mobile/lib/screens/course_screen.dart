@@ -12,6 +12,14 @@ import 'player_screen.dart';
 
 final _dateFmt = DateFormat('EEEE d MMMM y', 'it_IT');
 
+IconData _kindIcon(String? kind) => switch (kind) {
+      null => Icons.hourglass_empty,
+      'youtube' => Icons.smart_display,
+      'drive' => Icons.add_to_drive,
+      'web' => Icons.public,
+      _ => Icons.play_arrow,
+    };
+
 class CourseScreen extends StatefulWidget {
   final int courseId;
   const CourseScreen({super.key, required this.courseId});
@@ -61,8 +69,12 @@ class _CourseScreenState extends State<CourseScreen> {
   }
 
   Future<void> _deleteLesson(Lesson l) async {
-    if (!await confirmDialog(context, 'Eliminare la lezione?',
-        '"${l.title}" non sarà più visibile agli studenti. Il video resta sul tuo cloud.')) {
+    if (!await confirmDialog(
+        context,
+        'Eliminare la lezione?',
+        l.isUpload
+            ? '"${l.title}" e il suo video verranno eliminati.'
+            : '"${l.title}" non sarà più visibile agli studenti. Il video resta dov\'è.')) {
       return;
     }
     try {
@@ -175,7 +187,7 @@ class _CourseScreenState extends State<CourseScreen> {
       return EmptyState(
         icon: Icons.ondemand_video,
         text: staff
-            ? 'Nessuna lezione. Carica il video sul tuo cloud e aggiungi qui il link.'
+            ? 'Nessuna lezione. Tocca "Nuova lezione" per caricare un video o aggiungere un link.'
             : 'Il tuo insegnante non ha ancora pubblicato lezioni.',
       );
     }
@@ -186,15 +198,18 @@ class _CourseScreenState extends State<CourseScreen> {
       itemBuilder: (context, i) {
         final l = lessons[i];
         return ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.play_arrow)),
+          leading: CircleAvatar(child: Icon(_kindIcon(l.videoKind))),
           title: Text(l.title),
           subtitle: Text([
             _dateFmt.format(l.lessonDate),
+            if (!l.hasVideo) 'Video da caricare: tocca per completare',
             if (l.description.isNotEmpty) l.description,
           ].join('\n')),
-          isThreeLine: l.description.isNotEmpty,
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => PlayerScreen(lesson: l))),
+          isThreeLine: l.description.isNotEmpty || !l.hasVideo,
+          onTap: () => l.hasVideo
+              ? Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => PlayerScreen(lesson: l)))
+              : _editLesson(l),
           trailing: staff
               ? PopupMenuButton<String>(
                   onSelected: (v) =>

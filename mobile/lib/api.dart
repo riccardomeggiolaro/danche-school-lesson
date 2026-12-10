@@ -164,22 +164,73 @@ class Api {
           .map((j) => Lesson.fromJson(j))
           .toList();
 
-  Map<String, dynamic> _lessonBody(
-          String title, String description, DateTime date, String videoUrl) =>
+  Map<String, dynamic> _lessonBody(String title, String description,
+          DateTime date, String source, String? videoUrl) =>
       {
         'title': title,
         'description': description,
         'lesson_date': DateFormat('yyyy-MM-dd').format(date),
-        'video_url': videoUrl,
+        'source': source,
+        if (source == 'link') 'video_url': videoUrl,
       };
 
-  Future<void> createLesson(int courseId, String title, String description,
-          DateTime date, String videoUrl) =>
-      post('/courses/$courseId/lessons',
-          _lessonBody(title, description, date, videoUrl));
-  Future<void> updateLesson(int id, String title, String description,
-          DateTime date, String videoUrl) =>
-      patch('/lessons/$id', _lessonBody(title, description, date, videoUrl));
+  Future<Lesson> createLesson(int courseId, String title, String description,
+          DateTime date, String source, String? videoUrl) async =>
+      Lesson.fromJson(await post('/courses/$courseId/lessons',
+          _lessonBody(title, description, date, source, videoUrl)));
+
+  Future<Lesson> updateLesson(int id, String title, String description,
+          DateTime date, String source, String? videoUrl) async =>
+      Lesson.fromJson(await patch('/lessons/$id',
+          _lessonBody(title, description, date, source, videoUrl)));
+
+  /// Carica il file video in streaming, riportando l'avanzamento da 0 a 1.
+  Future<Lesson> uploadVideo(
+    int lessonId, {
+    required String filename,
+    required int size,
+    required Stream<List<int>> data,
+    void Function(double progress)? onProgress,
+  }) async {
+    final uri = _uri('/lessons/$lessonId/video')
+        .replace(queryParameters: {'filename': filename});
+    final req = http.StreamedRequest('PUT', uri)
+      ..contentLength = size
+      ..headers.addAll({
+        if (token != null) 'Authorization': 'Bearer $token',
+        'Content-Type': 'application/octet-stream',
+      });
+    var sent = 0;
+    data.listen(
+      (chunk) {
+        sent += chunk.length;
+        req.sink.add(chunk);
+        if (size > 0) onProgress?.call(sent / size);
+      },
+      onDone: req.sink.close,
+      onError: (Object e) {
+        req.sink.addError(e);
+        req.sink.close();
+      },
+      cancelOnError: true,
+    );
+    late http.Response res;
+    try {
+      res = await http.Response.fromStream(await _http.send(req));
+    } catch (_) {
+      throw ApiException(0, 'Caricamento interrotto: controlla la connessione');
+    }
+    final text = utf8.decode(res.bodyBytes);
+    final body = text.isEmpty ? null : jsonDecode(text);
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _errorMessage(body));
+    }
+    return Lesson.fromJson(body);
+  }
+
+  /// Indirizzo assoluto per un percorso restituito dal server.
+  String absoluteUrl(String url) => Uri.parse(baseUrl).resolve(url).toString();
+
   Future<void> deleteLesson(int id) => delete('/lessons/$id');
   Future<Playback> play(int lessonId) async =>
       Playback.fromJson(await get('/lessons/$lessonId/play'));

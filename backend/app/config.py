@@ -15,8 +15,12 @@ class Settings(BaseSettings):
     superadmin_password: str | None = None
 
     invite_valid_days: int = 14
-    # In produzione i video devono essere https (iOS blocca http).
-    allow_http_video: bool = False
+
+    # Video caricati dagli insegnanti.
+    media_dir: str = "./media"
+    max_upload_mb: int = 4096
+    # Durata del link di riproduzione dei video caricati.
+    stream_link_hours: int = 6
     cors_origins: str = ""
 
 

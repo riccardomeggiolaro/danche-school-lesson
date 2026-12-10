@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -11,6 +11,7 @@ from ..deps import (
     require_school_role,
     role_in_school,
 )
+from ..media import delete_videos
 from ..models import STAFF_ROLES, Course, Enrollment, Lesson, Membership, Role, School, User
 from ..schemas import CourseIn, CourseOut, CoursePatch, StudentOut
 from ..security import random_code
@@ -26,7 +27,10 @@ def _new_enroll_code(db: Session) -> str:
 
 
 def _out(db: Session, course: Course, role: Role) -> CourseOut:
-    count = db.scalar(select(func.count(Lesson.id)).where(Lesson.course_id == course.id)) or 0
+    q = select(func.count(Lesson.id)).where(Lesson.course_id == course.id)
+    if role not in STAFF_ROLES:
+        q = q.where(or_(Lesson.video_file.is_not(None), Lesson.video_url.is_not(None)))
+    count = db.scalar(q) or 0
     return CourseOut(
         id=course.id,
         school_id=course.school_id,
@@ -109,8 +113,10 @@ def update_course(
 def delete_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     course = get_course(db, course_id)
     require_school_role(db, user, course.school_id, Role.admin)
+    files = db.scalars(select(Lesson.video_file).where(Lesson.course_id == course.id)).all()
     db.delete(course)
     db.commit()
+    delete_videos(files)
     return Response(status_code=204)
 
 

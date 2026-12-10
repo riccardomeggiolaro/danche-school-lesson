@@ -75,14 +75,27 @@ class Lesson {
   final String title;
   final String description;
   final DateTime lessonDate;
+
+  /// "upload" (file sul server) oppure "link".
+  final String source;
+
+  /// mp4 | hls | youtube | vimeo | drive | web | upload; null = file da caricare.
+  final String? videoKind;
   final String? videoUrl;
+  final int? videoSize;
   Lesson.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         courseId = j['course_id'],
         title = j['title'],
         description = j['description'] ?? '',
         lessonDate = DateTime.parse(j['lesson_date']),
-        videoUrl = j['video_url'];
+        source = j['source'] ?? 'link',
+        videoKind = j['video_kind'],
+        videoUrl = j['video_url'],
+        videoSize = j['video_size'];
+
+  bool get isUpload => source == 'upload';
+  bool get hasVideo => videoKind != null;
 }
 
 class Member {
@@ -124,9 +137,16 @@ class Invite {
 }
 
 class Playback {
+  /// Per i video caricati è un percorso relativo al server.
   final String url;
+
+  /// mp4 | hls | youtube | vimeo | drive | web
   final String kind;
+  final String? videoId;
+  final String? originalUrl;
   Playback.fromJson(Map<String, dynamic> j)
       : url = j['url'],
-        kind = j['kind'];
+        kind = j['kind'],
+        videoId = j['video_id'],
+        originalUrl = j['original_url'];
 }

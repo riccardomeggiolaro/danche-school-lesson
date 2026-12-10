@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..deps import current_user, require_school_role, require_superadmin
-from ..models import Course, Enrollment, Invite, Membership, Role, School, User
+from ..media import delete_videos
+from ..models import Course, Enrollment, Invite, Lesson, Membership, Role, School, User
 from ..schemas import InviteIn, InviteOut, MemberOut, RoleIn, SchoolIn, SchoolOut
 from ..security import random_code
 
@@ -55,8 +56,13 @@ def rename_school(
 def delete_school(
     school_id: int, _: User = Depends(require_superadmin), db: Session = Depends(get_db)
 ):
-    db.delete(_school(db, school_id))
+    school = _school(db, school_id)
+    files = db.scalars(
+        select(Lesson.video_file).join(Course).where(Course.school_id == school.id)
+    ).all()
+    db.delete(school)
     db.commit()
+    delete_videos(files)
     return Response(status_code=204)
 
 

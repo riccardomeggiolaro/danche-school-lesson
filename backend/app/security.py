@@ -42,3 +42,24 @@ def random_code(length: int) -> str:
 
 def normalize_code(code: str) -> str:
     return code.strip().upper().replace("-", "").replace(" ", "")
+
+
+def create_stream_token(user_id: int, lesson_id: int) -> str:
+    """Link di riproduzione a scadenza: il player non può mandare l'header Authorization."""
+    s = get_settings()
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "lid": lesson_id,
+        "typ": "stream",
+        "exp": now + timedelta(hours=s.stream_link_hours),
+    }
+    return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
+
+
+def check_stream_token(token: str, lesson_id: int) -> bool:
+    try:
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return False
+    return payload.get("typ") == "stream" and payload.get("lid") == lesson_id
