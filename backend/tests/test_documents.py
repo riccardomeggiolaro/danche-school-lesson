@@ -3,13 +3,13 @@ from datetime import date, timedelta
 
 from app.media import document_path
 
-from .test_flow import setup_school
+from .test_flow import join_course, setup_school
 
 PDF = b"%PDF-1.4 certificato di prova"
 
 
 def _student(client, register, course):
-    student = register("doc@example.com", course_code=course["enroll_code"])
+    student = join_course(client, register, "doc@example.com", course)
     uid = client.get("/api/me", headers=student).json()["id"]
     return student, uid
 

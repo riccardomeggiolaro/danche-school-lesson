@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -95,13 +94,6 @@ class _CourseScreenState extends State<CourseScreen> {
           final saved = await Navigator.push<bool>(context,
               MaterialPageRoute(builder: (_) => CourseFormScreen(course: c)));
           if (saved == true) _load();
-        case 'code':
-          if (await confirmDialog(context, 'Nuovo codice?',
-              'Il codice attuale smetterà di funzionare. Gli studenti già iscritti restano.',
-              confirm: 'Rigenera')) {
-            await _api.regenerateCode(c.id);
-            _load();
-          }
         case 'delete':
           if (await confirmDialog(context, 'Eliminare il corso?',
               'Verranno eliminate tutte le lezioni e le iscrizioni di "${c.name}".')) {
@@ -134,8 +126,6 @@ class _CourseScreenState extends State<CourseScreen> {
       onSelected: _courseMenu,
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'edit', child: Text('Modifica corso')),
-        const PopupMenuItem(
-            value: 'code', child: Text('Rigenera codice iscrizione')),
         const PopupMenuItem(value: 'delete', child: Text('Elimina corso')),
       ],
     );
@@ -267,33 +257,13 @@ class _CourseScreenState extends State<CourseScreen> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
-        Card(
-          margin: const EdgeInsets.all(16),
-          child: ListTile(
-            leading: const Icon(Icons.key),
-            title: Text(c.enrollCode ?? '',
-                style: const TextStyle(
-                    fontSize: 22,
-                    letterSpacing: 3,
-                    fontWeight: FontWeight.bold)),
-            subtitle: const Text(
-                'Codice di iscrizione: condividilo con gli studenti del corso'),
-            trailing: IconButton(
-              icon: const Icon(Icons.copy),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: c.enrollCode ?? ''));
-                showInfo(context, 'Codice copiato');
-              },
-            ),
-          ),
-        ),
         if (students.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
             child: Text(
                 'Nessuno studente iscritto.\n'
-                'Condividi il codice qui sopra, oppure tocca "Aggiungi studenti" '
-                'per scegliere tra gli studenti della scuola.',
+                'Tocca "Aggiungi studenti" per scegliere tra gli studenti della '
+                'scuola. I nuovi entrano con il codice della scuola (sezione Studenti).',
                 textAlign: TextAlign.center),
           ),
         for (final s in students)

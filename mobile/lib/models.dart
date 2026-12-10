@@ -75,7 +75,6 @@ class Course {
   final String description;
   final Role myRole;
   final int lessonCount;
-  final String? enrollCode;
   Course.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         schoolId = j['school_id'],
@@ -83,8 +82,7 @@ class Course {
         name = j['name'],
         description = j['description'] ?? '',
         myRole = roleFrom(j['my_role']),
-        lessonCount = j['lesson_count'],
-        enrollCode = j['enroll_code'];
+        lessonCount = j['lesson_count'];
 }
 
 class Lesson {

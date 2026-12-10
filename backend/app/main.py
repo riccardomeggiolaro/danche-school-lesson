@@ -7,6 +7,7 @@ from sqlalchemy import delete, inspect, select, text
 from . import models  # noqa: F401  (registra le tabelle)
 from .config import get_settings
 from .db import Base, SessionLocal, engine
+from .routers.schools import new_school_code
 from .models import Enrollment, Membership, School, User, default_document_type
 from .routers import auth, courses, documents, lessons, schools, student_invites
 from .security import hash_password
@@ -31,6 +32,10 @@ def upgrade_schema() -> None:
             conn.execute(text("ALTER TABLE enrollments ADD COLUMN visible_from DATE"))
             day = "CAST(created_at AS DATE)" if engine.dialect.name == "postgresql" else "date(created_at)"
             conn.execute(text(f"UPDATE enrollments SET visible_from = {day} WHERE visible_from IS NULL"))
+        scols = {c["name"] for c in inspect(engine).get_columns("schools")}
+        if "enroll_code" not in scols:
+            conn.execute(text("ALTER TABLE schools ADD COLUMN enroll_code VARCHAR(16)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_schools_enroll_code ON schools (enroll_code)"))
         mcols = {c["name"] for c in inspect(engine).get_columns("memberships")}
         if "active_until" not in mcols:
             conn.execute(text("ALTER TABLE memberships ADD COLUMN active_until DATE"))
@@ -58,6 +63,12 @@ def bootstrap() -> None:
             for school in db.scalars(select(School)):
                 db.add(default_document_type(school.id))
             db.commit()
+    # Ogni scuola ha il suo codice di iscrizione (anche quelle create prima).
+    with SessionLocal() as db:
+        for school in db.scalars(select(School).where(School.enroll_code.is_(None))):
+            school.enroll_code = new_school_code(db)
+            db.flush()
+        db.commit()
     s = get_settings()
     if not (s.superadmin_email and s.superadmin_password):
         return

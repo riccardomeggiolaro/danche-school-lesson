@@ -22,7 +22,15 @@ from ..models import (
     User,
     default_document_type,
 )
-from ..schemas import InviteIn, InviteOut, MemberOut, RoleIn, SchoolIn, SchoolOut
+from ..schemas import (
+    InviteIn,
+    InviteOut,
+    MemberOut,
+    RoleIn,
+    SchoolCodeOut,
+    SchoolIn,
+    SchoolOut,
+)
 from ..security import random_code
 
 router = APIRouter(tags=["scuole"])
@@ -43,11 +51,18 @@ def list_schools(user: User = Depends(current_user), db: Session = Depends(get_d
     return db.scalars(q).all()
 
 
+def new_school_code(db: Session) -> str:
+    while True:
+        code = random_code(8)
+        if not db.scalar(select(School.id).where(School.enroll_code == code)):
+            return code
+
+
 @router.post("/schools", response_model=SchoolOut, status_code=201)
 def create_school(
     data: SchoolIn, _: User = Depends(require_superadmin), db: Session = Depends(get_db)
 ):
-    school = School(name=data.name.strip())
+    school = School(name=data.name.strip(), enroll_code=new_school_code(db))
     db.add(school)
     db.flush()
     db.add(default_document_type(school.id))
@@ -152,6 +167,30 @@ def remove_member(
     db.commit()
     delete_documents(files)
     return Response(status_code=204)
+
+
+# --- codice di iscrizione degli studenti ---------------------------------
+
+@router.get("/schools/{school_id}/enroll-code", response_model=SchoolCodeOut)
+def school_code(school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    school = _school(db, school_id)
+    require_school_role(db, user, school_id, *STAFF_ROLES)
+    if school.enroll_code is None:
+        school.enroll_code = new_school_code(db)
+        db.commit()
+    return SchoolCodeOut(school_id=school.id, school_name=school.name, code=school.enroll_code)
+
+
+@router.post("/schools/{school_id}/enroll-code", response_model=SchoolCodeOut)
+def regenerate_school_code(
+    school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    """Nuovo codice: il vecchio smette di funzionare, chi è già dentro resta."""
+    school = _school(db, school_id)
+    require_school_role(db, user, school_id, *STAFF_ROLES)
+    school.enroll_code = new_school_code(db)
+    db.commit()
+    return SchoolCodeOut(school_id=school.id, school_name=school.name, code=school.enroll_code)
 
 
 # --- inviti -------------------------------------------------------------

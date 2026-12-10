@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import current_user
-from ..models import Course, Enrollment, Invite, Membership, Role, School, User
-from ..schemas import CodeIn, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
+from ..models import Invite, Membership, Role, School, User
+from ..schemas import CodeIn, JoinedOut, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
 from ..security import create_token, hash_password, normalize_code, verify_password
 from .student_invites import find_student_invite, use_student_invite
 
@@ -35,11 +35,11 @@ def _find_invite(db: Session, code: str) -> Invite:
     return invite
 
 
-def _find_course(db: Session, code: str) -> Course:
-    course = db.scalar(select(Course).where(Course.enroll_code == normalize_code(code)))
-    if course is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice corso non valido")
-    return course
+def _find_school(db: Session, code: str) -> School:
+    school = db.scalar(select(School).where(School.enroll_code == normalize_code(code)))
+    if school is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice della scuola non valido")
+    return school
 
 
 def apply_invite(db: Session, user: User, invite: Invite) -> None:
@@ -57,25 +57,19 @@ def apply_invite(db: Session, user: User, invite: Invite) -> None:
     invite.used_at = datetime.now(timezone.utc)
 
 
-def enroll(db: Session, user: User, course: Course) -> None:
+def join_school(db: Session, user: User, school: School) -> None:
+    """Lo studente entra nella scuola senza corsi: glieli assegna l'insegnante."""
     membership = db.scalar(
         select(Membership).where(
-            Membership.user_id == user.id, Membership.school_id == course.school_id
+            Membership.user_id == user.id, Membership.school_id == school.id
         )
     )
     if membership is None:
-        db.add(Membership(user_id=user.id, school_id=course.school_id, role=Role.student))
+        db.add(Membership(user_id=user.id, school_id=school.id, role=Role.student))
     elif membership.role != Role.student:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "Sei già admin o insegnante di questa scuola"
-        )
-    already = db.scalar(
-        select(Enrollment.id).where(
-            Enrollment.user_id == user.id, Enrollment.course_id == course.id
-        )
-    )
-    if already is None:
-        db.add(Enrollment(user_id=user.id, course_id=course.id))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sei già insegnante di questa scuola")
+    else:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Fai già parte di {school.name}")
 
 
 @router.post("/auth/register", response_model=TokenOut, status_code=201)
@@ -84,12 +78,13 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
     invite = _find_invite(db, data.invite_code) if data.invite_code else None
-    course = student_invite = None
-    if data.course_code:
-        # Il campo accetta il codice del corso o l'invito personale dell'insegnante.
-        student_invite = find_student_invite(db, data.course_code)
+    school = student_invite = None
+    code = data.school_code or data.course_code
+    if code:
+        # Il campo accetta il codice della scuola o l'invito personale dell'insegnante.
+        student_invite = find_student_invite(db, code)
         if student_invite is None:
-            course = _find_course(db, data.course_code)
+            school = _find_school(db, code)
         elif student_invite.email.lower() != email:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
@@ -106,8 +101,8 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     if invite:
         apply_invite(db, user, invite)
         db.flush()
-    if course:
-        enroll(db, user, course)
+    if school:
+        join_school(db, user, school)
     if student_invite:
         use_student_invite(db, user, student_invite)
     db.commit()
@@ -160,16 +155,17 @@ def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session 
     return MembershipOut(school_id=invite.school_id, school_name=invite.school.name, role=role)
 
 
-@router.post("/courses/join", status_code=201)
-def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+@router.post("/schools/join", response_model=JoinedOut, status_code=201)
+@router.post("/courses/join", response_model=JoinedOut, status_code=201, include_in_schema=False)
+def join(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Entra in una scuola con il suo codice (o con l'invito personale)."""
     _not_owner(user)
     student_invite = find_student_invite(db, data.code)
     if student_invite is not None:
-        course_ids = student_invite.course_id_list
+        school = student_invite.school
         use_student_invite(db, user, student_invite)
-        db.commit()
-        return {"course_id": course_ids[0] if course_ids else None}
-    course = _find_course(db, data.code)
-    enroll(db, user, course)
+    else:
+        school = _find_school(db, data.code)
+        join_school(db, user, school)
     db.commit()
-    return {"course_id": course.id}
+    return JoinedOut(school_id=school.id, school_name=school.name)

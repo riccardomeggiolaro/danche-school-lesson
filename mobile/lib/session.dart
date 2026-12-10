@@ -122,14 +122,14 @@ class Session extends ChangeNotifier {
     required String password,
     required String name,
     String? inviteCode,
-    String? courseCode,
+    String? schoolCode,
   }) async =>
       _useToken(await api.register(
           email: email,
           password: password,
           name: name,
           inviteCode: inviteCode,
-          courseCode: courseCode));
+          schoolCode: schoolCode));
 
   Future<void> refresh() async {
     me = await api.me();

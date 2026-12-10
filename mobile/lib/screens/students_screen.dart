@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/doc_status.dart';
+import '../widgets/school_code.dart';
 import '../widgets/school_switcher.dart';
 import '../widgets/ui.dart';
 import 'document_screen.dart';
@@ -74,6 +75,12 @@ class _StudentsTabState extends State<StudentsTab> {
   Future<void> _reload() async {
     setState(_load);
     await _data;
+  }
+
+  Future<void> _showCode() async {
+    final groups = await _data;
+    if (!mounted) return;
+    await showSchoolCode(context, [for (final g in groups) g.school]);
   }
 
   bool _matches(SchoolStudent s) {
@@ -223,6 +230,13 @@ class _StudentsTabState extends State<StudentsTab> {
       ),
       appBar: AppBar(
         title: const SchoolTitle(fallback: 'Studenti'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.key),
+            tooltip: 'Codice della scuola',
+            onPressed: _showCode,
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(64),
           child: Padding(
@@ -259,7 +273,7 @@ class _StudentsTabState extends State<StudentsTab> {
                 icon: Icons.groups_outlined,
                 text: 'Nessuno studente ancora.\n'
                     'Tocca "Nuovo studente" per registrarne uno, oppure '
-                    'condividi il codice di un corso.',
+                    'condividi il codice della scuola (icona della chiave in alto).',
               );
             }
             final showSchool = groups.length > 1;
@@ -294,10 +308,11 @@ class _StudentsTabState extends State<StudentsTab> {
                   title: Text(s.name),
                   subtitle: Text.rich(TextSpan(children: [
                     TextSpan(text: '${s.email}\n'),
-                    TextSpan(
-                        text: n == 0
-                            ? 'Nessun corso'
-                            : '$n cors${n == 1 ? 'o' : 'i'}'),
+                    n == 0
+                        ? TextSpan(
+                            text: 'Nessun corso: assegnane uno',
+                            style: TextStyle(color: Colors.orange.shade800))
+                        : TextSpan(text: '$n cors${n == 1 ? 'o' : 'i'}'),
                     if (until != null)
                       TextSpan(
                         text: s.subscriptionExpired
@@ -796,7 +811,7 @@ class _AddStudentsScreenState extends State<AddStudentsScreen> {
               ? const EmptyState(
                   icon: Icons.groups_outlined,
                   text: 'Tutti gli studenti della scuola sono già iscritti.\n'
-                      'I nuovi studenti entrano con il codice del corso.')
+                      'I nuovi studenti entrano con il codice della scuola (sezione Studenti).')
               : ListView(padding: const EdgeInsets.only(bottom: 96), children: [
                   if (visible.length > 1)
                     CheckboxListTile(

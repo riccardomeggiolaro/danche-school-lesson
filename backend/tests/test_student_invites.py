@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from .test_flow import setup_school
+from .test_flow import join_course, setup_school
 
 
 @pytest.fixture()
@@ -133,9 +133,9 @@ def test_student_in_more_schools(client, login, register, outbox):
     tango = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"},
                         headers=other_teacher).json()
 
-    student = register("s@example.com", course_code=course["enroll_code"])
-    assert client.post("/api/courses/join", json={"code": tango["enroll_code"]},
-                       headers=student).status_code < 300
+    student = join_course(client, register, "s@example.com", course)
+    code = client.get(f"/api/schools/{other['id']}/enroll-code", headers=other_teacher).json()["code"]
+    assert client.post("/api/schools/join", json={"code": code}, headers=student).status_code < 300
     me = client.get("/api/me", headers=student).json()
     assert sorted(m["school_name"] for m in me["memberships"]) == ["Altra", "Scuola Danza"]
 
@@ -180,7 +180,7 @@ def test_account_lookup_fills_name(client, login, register, outbox):
     r = client.get(url, params={"email": " Mario@Example.com "}, headers=teacher).json()
     assert r == {"exists": True, "name": "mario", "role_here": None}
     assert client.get(url, params={"email": "teacher@example.com"}, headers=teacher).json()["role_here"] == "teacher"
-    student = register("x@example.com", course_code=course["enroll_code"])
+    student = join_course(client, register, "x@example.com", course)
     assert client.get(url, params={"email": "mario@example.com"}, headers=student).status_code == 403
     # L'invito usa il nome dell'account, non quello scritto.
     r = client.post(f"/api/schools/{sid}/students", json={
@@ -198,8 +198,11 @@ def test_remove_student_from_school(client, login, register):
     sid = school["id"]
     other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
     tango = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=root).json()
-    student = register("s@example.com", course_code=course["enroll_code"])
-    client.post("/api/courses/join", json={"code": tango["enroll_code"]}, headers=student)
+    student = join_course(client, register, "s@example.com", course)
+    uid0 = client.get("/api/me", headers=student).json()["id"]
+    code = client.get(f"/api/schools/{other['id']}/enroll-code", headers=root).json()["code"]
+    client.post("/api/schools/join", json={"code": code}, headers=student)
+    client.put(f"/api/courses/{tango['id']}/students/{uid0}", headers=root)
     uid = client.get("/api/me", headers=student).json()["id"]
     docs = {d["school_name"]: d for d in client.get("/api/me/documents", headers=student).json()}
     paths = {}

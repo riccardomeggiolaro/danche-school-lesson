@@ -120,8 +120,8 @@ class _CoursesTabState extends State<CoursesTab> {
     await Future.wait([_data, session.refresh()]);
   }
 
-  Future<void> _joinCourse() async {
-    if (await joinCourseDialog(context) && mounted) await _reload();
+  Future<void> _joinSchool() async {
+    if (await joinSchoolDialog(context) && mounted) await _reload();
   }
 
   Future<void> _newCourse(Membership school) async {
@@ -200,9 +200,9 @@ class _CoursesTabState extends State<CoursesTab> {
               SchoolTitle(fallback: owner ? 'Tutti i corsi' : 'I miei corsi')),
       floatingActionButton: student
           ? FloatingActionButton.extended(
-              onPressed: _joinCourse,
+              onPressed: _joinSchool,
               icon: const Icon(Icons.add),
-              label: const Text('Iscriviti'))
+              label: const Text('Entra in una scuola'))
           : FloatingActionButton.extended(
               onPressed: _chooseSchoolForCourse,
               icon: const Icon(Icons.add),
@@ -247,7 +247,9 @@ class _CoursesTabState extends State<CoursesTab> {
                     text: owner
                         ? 'Nessuna scuola ancora.\nCreane una dalla sezione "Scuole".'
                         : student
-                            ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
+                            ? (current == null
+                                ? 'Non fai ancora parte di nessuna scuola.\nChiedi il codice della scuola e tocca "Entra in una scuola".'
+                                : 'Non hai ancora corsi in ${current.schoolName}.\nTe li assegnerà il tuo insegnante.')
                             : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
                   ),
                 ),
@@ -305,7 +307,8 @@ class _CoursesTabState extends State<CoursesTab> {
 }
 
 /// Profilo: dati dell'account, ruoli, server ed esci.
-/// Gli inviti si usano in registrazione, i codici corso con "Iscriviti" nei Corsi.
+/// Gli inviti si usano in registrazione, il codice della scuola con
+/// "Entra in una scuola" nei Corsi.
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
@@ -400,18 +403,24 @@ class ProfileTab extends StatelessWidget {
   }
 }
 
-/// Chiede il codice del corso e iscrive l'utente. Ritorna true se iscritto.
-Future<bool> joinCourseDialog(BuildContext context) async {
-  final api = context.read<Session>().api;
+/// Chiede il codice della scuola e ci fa entrare l'utente (senza corsi:
+/// li assegna l'insegnante). Ritorna true se è entrato.
+Future<bool> joinSchoolDialog(BuildContext context) async {
+  final session = context.read<Session>();
   final code = await askText(context,
-      title: 'Iscriviti a un corso',
-      label: 'Codice del corso',
+      title: 'Entra in una scuola',
+      label: 'Codice della scuola',
       code: true,
-      confirm: 'Iscriviti');
+      confirm: 'Entra');
   if (code == null || code.isEmpty || !context.mounted) return false;
   try {
-    await api.joinCourse(code);
-    if (context.mounted) showInfo(context, 'Iscrizione completata');
+    final (id, name) = await session.api.joinSchool(code);
+    await session.refresh();
+    await session.selectSchool(id);
+    if (context.mounted) {
+      showInfo(
+          context, 'Sei entrato in $name: i corsi te li assegna l\'insegnante');
+    }
     return true;
   } catch (e) {
     if (context.mounted) showError(context, e);

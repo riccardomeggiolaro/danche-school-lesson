@@ -52,7 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (inv.existingAccount) _register = false;
       });
     } catch (_) {
-      // Non è un invito personale (es. codice del corso): nessun precompilato.
+      // Non è un invito personale (es. codice della scuola): nessun precompilato.
       if (mounted) setState(() => _invite = null);
     }
   }
@@ -83,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
           password: _password.text,
           name: _name.text.trim(),
           inviteCode: _teacherInvite ? code : null,
-          courseCode: _teacherInvite ? null : code,
+          schoolCode: _teacherInvite ? null : code,
         );
       } else {
         await session.login(_email.text.trim(), _password.text);
@@ -191,7 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: InputDecoration(
                           labelText: _teacherInvite
                               ? 'Codice invito'
-                              : 'Codice del corso o dell\'invito (facoltativo)',
+                              : 'Codice della scuola o dell\'invito (facoltativo)',
                         ),
                         validator: (v) =>
                             _teacherInvite && (v ?? '').trim().isEmpty

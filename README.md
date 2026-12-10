@@ -5,8 +5,8 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - Gli **insegnanti** aggiungono a un corso della loro scuola una lezione con titolo, data e il
   video: **caricano il file** (mp4, mov, m4v, webm) sul server oppure incollano un **link**
   (YouTube, Vimeo, Google Drive, file diretto o qualsiasi pagina).
-- Gli **studenti** si iscrivono al corso con un codice e guardano le lezioni dentro l'app,
-  senza vedere il link.
+- Gli **studenti** entrano nella scuola con il suo codice (o un invito), l'insegnante assegna
+  loro i corsi e guardano le lezioni dentro l'app, senza vedere il link.
 
 ```
  app Flutter ──HTTPS──▶ Caddy ──▶ API FastAPI ──▶ PostgreSQL (utenti, scuole, corsi, lezioni)
@@ -20,10 +20,14 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 |---|---|---|
 | Gestore piattaforma (admin) | account da `.env` (`SUPERADMIN_*`) | crea, rinomina ed elimina le scuole, invita gli insegnanti, gestisce membri e corsi di tutte le scuole |
 | Insegnante | codice invito (ruolo insegnante) | crea corsi, aggiunge/modifica lezioni, vede e rimuove gli iscritti |
-| Studente | codice del corso | vede solo i corsi a cui è iscritto |
+| Studente | codice della scuola o invito | vede solo i corsi che gli assegna l'insegnante |
 
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
-- Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
+- Ogni scuola ha un **codice della scuola** (8 caratteri). Insegnanti e gestore lo vedono da
+  **Studenti** → icona della chiave: si copia, si manda su WhatsApp o si **rigenera** (il vecchio
+  smette di funzionare, chi è già dentro resta). Chi entra con il codice non ha corsi: compare in
+  Studenti con "Nessun corso: assegnane uno" e l'insegnante gli assegna i corsi. I corsi non
+  hanno più un codice.
 - Una persona può far parte di **più scuole** (come studente, insegnante o tutti e due). In alto
   c'è il **selettore della scuola**: Corsi, Studenti e Profilo mostrano solo la scuola scelta, e il
   menu cambia in base al ruolo in quella scuola. Documenti, scadenze e abbonamento sono
@@ -83,12 +87,11 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
   Senza email configurata l'invito si crea lo stesso e il codice si condivide a mano.
 - Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
   "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
-  Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna
-  l'insegnante.
+  Lo studente entra nella scuola con il codice della scuola: i corsi li assegna l'insegnante.
 - Il gestore non ha ruoli nelle singole scuole (non accetta inviti né si iscrive ai corsi): il
   Profilo mostra solo "Gestore della piattaforma".
 - Il Profilo non ha inviti né iscrizioni: il codice invito si usa in registrazione, il codice
-  corso in registrazione o con **Iscriviti** (studenti). Per mettere un insegnante in un'altra
+  della scuola in registrazione o con **Entra in una scuola** (studenti). Per mettere un insegnante in un'altra
   scuola, o promuovere uno studente, il gestore usa **Scuole**. Gli studenti non possono lasciare
   un corso da soli: li rimuove l'insegnante.
 - Gli insegnanti di una scuola gestiscono (ed eliminano) tutti i corsi di quella scuola.
@@ -189,10 +192,11 @@ per questo l'app mostra sempre anche il codice da condividere.
 2. Sezione **Scuole** (menu in basso) → **Nuova scuola**, apri la scuola → **Invita insegnante**:
    dai il codice all'insegnante (dai tre puntini della scuola puoi rinominarla o eliminarla).
 3. L'insegnante si registra con il codice invito.
-4. L'insegnante (o il gestore) crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
-   di iscrizione; poi aggiunge le lezioni con **Nuova lezione**.
-5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**), oppure
-   l'insegnante li registra da **Studenti** → **Nuovo studente** e arriva loro l'email.
+4. L'insegnante (o il gestore) crea un corso (**Nuovo corso**) e aggiunge le lezioni con **Nuova lezione**.
+5. Da **Studenti** → icona della chiave condivide il **codice della scuola**: gli studenti si
+   registrano con quel codice (o dopo, con **Entra in una scuola**), oppure l'insegnante li
+   registra da **Studenti** → **Nuovo studente** e arriva loro l'email.
+6. L'insegnante assegna i corsi agli studenti (da Studenti, o dal corso → **Aggiungi studenti**).
 
 ## App mobile
 

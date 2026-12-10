@@ -2,7 +2,7 @@ from datetime import date
 import os
 
 from app.media import video_path
-from tests.test_flow import setup_school
+from tests.test_flow import join_course, setup_school
 
 DATA = bytes(range(256)) * 400  # ~100 KB
 
@@ -18,7 +18,7 @@ def new_upload_lesson(client, headers, course_id):
 
 def test_upload_and_stream(client, login, register):
     _, _, teacher, course = setup_school(client, login, register)
-    student = register("s@example.com", course_code=course["enroll_code"])
+    student = join_course(client, register, "s@example.com", course)
     lesson = new_upload_lesson(client, teacher, course["id"])
 
     # Finché il file non c'è, lo studente non vede la lezione.

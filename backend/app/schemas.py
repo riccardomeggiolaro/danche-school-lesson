@@ -16,8 +16,11 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     name: str = Field(min_length=1, max_length=120)
-    # Facoltativi: chi arriva con un invito o un codice corso entra subito.
+    # Facoltativi: chi arriva con un invito o il codice della scuola entra subito.
     invite_code: str | None = None
+    # Codice della scuola o invito personale dello studente.
+    school_code: str | None = None
+    # Nome vecchio di school_code (app precedenti).
     course_code: str | None = None
 
 
@@ -60,6 +63,18 @@ class SchoolIn(BaseModel):
 class SchoolOut(ORM):
     id: int
     name: str
+    enroll_code: str | None = None
+
+
+class JoinedOut(BaseModel):
+    school_id: int
+    school_name: str
+
+
+class SchoolCodeOut(BaseModel):
+    school_id: int
+    school_name: str
+    code: str
 
 
 class MemberOut(BaseModel):
@@ -124,8 +139,6 @@ class CourseOut(BaseModel):
     description: str
     my_role: Role
     lesson_count: int
-    # Solo per admin e insegnanti.
-    enroll_code: str | None = None
 
 
 class StudentOut(BaseModel):

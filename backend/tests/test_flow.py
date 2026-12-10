@@ -17,9 +17,30 @@ def setup_school(client, login, register):
     return school, root, teacher, course
 
 
+def add_student(client, register, email, school, teacher, *courses):
+    """Lo studente entra con il codice della scuola; i corsi glieli dà l'insegnante."""
+    student = register(email, school_code=school["enroll_code"])
+    uid = client.get("/api/me", headers=student).json()["id"]
+    for c in courses:
+        r = client.put(f"/api/courses/{c['id']}/students/{uid}", headers=teacher)
+        assert r.status_code == 204, r.text
+    return student
+
+
+def join_course(client, register, email, course):
+    """Come add_student, ma ricava scuola e permessi dal gestore (per i test brevi)."""
+    r = client.post("/api/auth/login", json={"email": "root@example.com", "password": "rootpassword"})
+    root = {"Authorization": "Bearer " + r.json()["access_token"]}
+    code = client.get(f"/api/schools/{course['school_id']}/enroll-code", headers=root).json()["code"]
+    student = register(email, school_code=code)
+    uid = client.get("/api/me", headers=student).json()["id"]
+    assert client.put(f"/api/courses/{course['id']}/students/{uid}", headers=root).status_code == 204
+    return student
+
+
 def test_full_flow(client, login, register):
     school, admin, teacher, course = setup_school(client, login, register)
-    assert course["enroll_code"]
+    assert school["enroll_code"] and "enroll_code" not in course
 
     # L'invito è monouso.
     r = client.post("/api/auth/register", json={
@@ -35,11 +56,18 @@ def test_full_flow(client, login, register):
     lesson = r.json()
     assert lesson["video_url"] == VIDEO
 
-    # Studente: si iscrive col codice corso.
+    # Studente: entra nella scuola con il codice, senza corsi.
     student = register("student@example.com")
+    r = client.post("/api/schools/join", json={"code": school["enroll_code"].lower()}, headers=student)
+    assert r.status_code == 201 and r.json()["school_name"] == "Scuola Danza"
+    assert client.get("/api/me/courses", headers=student).json() == []
     assert client.get(f"/api/courses/{course['id']}/lessons", headers=student).status_code == 403
-    r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=student)
-    assert r.status_code == 201
+    # Una seconda volta: è già dentro.
+    assert client.post("/api/schools/join", json={"code": school["enroll_code"]},
+                       headers=student).status_code == 400
+    # L'insegnante gli assegna il corso.
+    uid = client.get("/api/me", headers=student).json()["id"]
+    assert client.put(f"/api/courses/{course['id']}/students/{uid}", headers=teacher).status_code == 204
 
     lessons = client.get(f"/api/courses/{course['id']}/lessons", headers=student).json()
     assert len(lessons) == 1 and lessons[0]["video_url"] is None
@@ -48,7 +76,7 @@ def test_full_flow(client, login, register):
 
     mine = client.get("/api/me/courses", headers=student).json()
     assert [c["name"] for c in mine] == ["Hip hop"]
-    assert mine[0]["enroll_code"] is None and mine[0]["my_role"] == "student"
+    assert mine[0]["my_role"] == "student"
 
     # Lo studente non può creare lezioni né vedere gli iscritti.
     r = client.post(f"/api/courses/{course['id']}/lessons", json={
@@ -57,12 +85,16 @@ def test_full_flow(client, login, register):
     assert r.status_code == 403
     assert client.get(f"/api/courses/{course['id']}/students", headers=student).status_code == 403
 
-    # Rigenerare il codice non toglie gli iscritti.
-    new = client.post(f"/api/courses/{course['id']}/regenerate-code", headers=teacher).json()
-    assert new["enroll_code"] != course["enroll_code"]
+    # Insegnanti e gestore vedono e rigenerano il codice; il vecchio smette di valere.
+    url = f"/api/schools/{school['id']}/enroll-code"
+    assert client.get(url, headers=teacher).json()["code"] == school["enroll_code"]
+    assert client.get(url, headers=student).status_code == 403
+    new = client.post(url, headers=teacher).json()["code"]
+    assert new != school["enroll_code"]
     assert client.get(f"/api/lessons/{lesson['id']}/play", headers=student).status_code == 200
-    r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=student)
-    assert r.status_code == 400
+    other = register("other-student@example.com")
+    assert client.post("/api/schools/join", json={"code": school["enroll_code"]}, headers=other).status_code == 400
+    assert client.post("/api/courses/join", json={"code": new}, headers=other).status_code == 201
 
     # Lo studente esce dal corso.
     assert client.delete(f"/api/courses/{course['id']}/enrollment", headers=student).status_code == 204
@@ -145,15 +177,22 @@ def test_owner_manages_schools(client, login, register):
 
 
 def test_teacher_cannot_join_as_student(client, login, register):
-    _, _, teacher, course = setup_school(client, login, register)
-    r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=teacher)
+    school, _, teacher, course = setup_school(client, login, register)
+    r = client.post("/api/schools/join", json={"code": school["enroll_code"]}, headers=teacher)
     assert r.status_code == 400
 
 
-def test_register_with_course_code(client, login, register):
-    _, _, _, course = setup_school(client, login, register)
-    student = register("s2@example.com", course_code=course["enroll_code"])
-    assert len(client.get("/api/me/courses", headers=student).json()) == 1
+def test_register_with_school_code(client, login, register):
+    school, _, _, course = setup_school(client, login, register)
+    student = register("s2@example.com", school_code=school["enroll_code"])
+    me = client.get("/api/me", headers=student).json()
+    assert [(m["school_name"], m["role"]) for m in me["memberships"]] == [("Scuola Danza", "student")]
+    assert client.get("/api/me/courses", headers=student).json() == []
+    # Il nome vecchio del campo funziona ancora; un codice sbagliato no.
+    register("s3@example.com", course_code=school["enroll_code"])
+    r = client.post("/api/auth/register", json={
+        "email": "s4@example.com", "password": "password123", "name": "x", "school_code": "NOPE1234"})
+    assert r.status_code == 400
 
 
 def test_owner_has_no_school_roles(client, login, register):
@@ -161,7 +200,7 @@ def test_owner_has_no_school_roles(client, login, register):
     inv = client.post(f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root).json()
     r = client.post("/api/invites/accept", json={"code": inv["code"]}, headers=root)
     assert r.status_code == 400
-    r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=root)
+    r = client.post("/api/schools/join", json={"code": school["enroll_code"]}, headers=root)
     assert r.status_code == 400
     assert client.get("/api/me", headers=root).json()["memberships"] == []
 
@@ -170,7 +209,7 @@ def test_teacher_manages_school_students(client, login, register):
     school, root, teacher, course = setup_school(client, login, register)
     sid = school["id"]
     other = client.post(f"/api/schools/{sid}/courses", json={"name": "Jazz"}, headers=teacher).json()
-    student = register("st@example.com", course_code=course["enroll_code"])
+    student = add_student(client, register, "st@example.com", school, teacher, course)
     sid_user = client.get("/api/me", headers=student).json()["id"]
 
     rows = client.get(f"/api/schools/{sid}/students", headers=teacher).json()

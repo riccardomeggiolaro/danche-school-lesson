@@ -94,7 +94,7 @@ class Api {
     required String password,
     required String name,
     String? inviteCode,
-    String? courseCode,
+    String? schoolCode,
   }) async =>
       (await post('/auth/register', {
         'email': email,
@@ -102,14 +102,25 @@ class Api {
         'name': name,
         if (inviteCode != null && inviteCode.isNotEmpty)
           'invite_code': inviteCode,
-        if (courseCode != null && courseCode.isNotEmpty)
-          'course_code': courseCode,
+        if (schoolCode != null && schoolCode.isNotEmpty)
+          'school_code': schoolCode,
       }))['access_token'];
 
   Future<Me> me() async => Me.fromJson(await get('/me'));
   Future<void> acceptInvite(String code) =>
       post('/invites/accept', {'code': code});
-  Future<void> joinCourse(String code) => post('/courses/join', {'code': code});
+
+  /// Entra in una scuola con il suo codice (o con l'invito personale).
+  /// Ritorna (id, nome) della scuola.
+  Future<(int, String)> joinSchool(String code) async {
+    final j = await post('/schools/join', {'code': code});
+    return (j['school_id'] as int, j['school_name'] as String);
+  }
+
+  Future<String> schoolCode(int schoolId) async =>
+      (await get('/schools/$schoolId/enroll-code'))['code'];
+  Future<String> regenerateSchoolCode(int schoolId) async =>
+      (await post('/schools/$schoolId/enroll-code'))['code'];
 
   // --- scuole
   Future<List<School>> schools() async =>
@@ -150,8 +161,6 @@ class Api {
       Course.fromJson(await patch(
           '/courses/$id', {'name': name, 'description': description}));
   Future<void> deleteCourse(int id) => delete('/courses/$id');
-  Future<Course> regenerateCode(int id) async =>
-      Course.fromJson(await post('/courses/$id/regenerate-code'));
   Future<List<Student>> students(int courseId) async =>
       (await get('/courses/$courseId/students') as List)
           .map((j) => Student.fromJson(j))

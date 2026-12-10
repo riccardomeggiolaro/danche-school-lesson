@@ -29,6 +29,7 @@ router = APIRouter(tags=["corsi"])
 
 
 def _new_enroll_code(db: Session) -> str:
+    # Colonna storica (i codici ora sono per scuola): resta solo perché obbligatoria.
     while True:
         code = random_code(8)
         if not db.scalar(select(Course.id).where(Course.enroll_code == code)):
@@ -51,7 +52,6 @@ def _out(db: Session, course: Course, role: Role, user: User | None = None) -> C
         description=course.description,
         my_role=role,
         lesson_count=count,
-        enroll_code=course.enroll_code if role in STAFF_ROLES else None,
     )
 
 
@@ -135,16 +135,6 @@ def delete_course(course_id: int, user: User = Depends(current_user), db: Sessio
     db.commit()
     delete_videos(files)
     return Response(status_code=204)
-
-
-@router.post("/courses/{course_id}/regenerate-code", response_model=CourseOut)
-def regenerate_code(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Nuovo codice di iscrizione: il vecchio smette di funzionare (gli iscritti restano)."""
-    course = get_course(db, course_id)
-    role = require_course_staff(db, user, course)
-    course.enroll_code = _new_enroll_code(db)
-    db.commit()
-    return _out(db, course, role)
 
 
 @router.get("/courses/{course_id}/students", response_model=list[StudentOut])
