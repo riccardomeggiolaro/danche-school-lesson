@@ -651,8 +651,48 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
                     'Lo studente vede le lezioni dal giorno dell\'iscrizione: tocca la data '
                     'per cambiarla. Resta comunque tra gli studenti della scuola.'),
               ),
+              const Divider(),
+              ListTile(
+                leading:
+                    Icon(Icons.person_remove, color: theme.colorScheme.error),
+                title: Text('Togli dalla scuola',
+                    style: TextStyle(color: theme.colorScheme.error)),
+                subtitle: Text(
+                    'Esce da tutti i corsi di ${widget.school.name}; '
+                    'abbonamento e documenti di questa scuola vengono cancellati.'),
+                onTap: _removing ? null : _removeFromSchool,
+              ),
+              const SizedBox(height: 24),
             ]),
     );
+  }
+
+  bool _removing = false;
+
+  Future<void> _removeFromSchool() async {
+    final session = context.read<Session>();
+    final name = widget.student.name;
+    if (!await confirmDialog(
+        context,
+        'Togliere $name dalla scuola?',
+        'Non vedrà più i corsi di ${widget.school.name}. Abbonamento e documenti '
+            'caricati per questa scuola vengono cancellati. Il suo account resta, '
+            'e potrai invitarlo di nuovo.',
+        confirm: 'Togli')) {
+      return;
+    }
+    setState(() => _removing = true);
+    try {
+      await session.api.removeMember(widget.school.id, widget.student.userId);
+      session.coursesChanged();
+      if (!mounted) return;
+      showInfo(context, '$name non fa più parte della scuola');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _removing = false);
+    }
   }
 }
 

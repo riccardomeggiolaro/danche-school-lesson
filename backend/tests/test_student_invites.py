@@ -186,3 +186,38 @@ def test_account_lookup_fills_name(client, login, register, outbox):
     r = client.post(f"/api/schools/{sid}/students", json={
         "name": "Altro Nome", "email": "mario@example.com", "course_ids": [course["id"]]}, headers=teacher)
     assert r.json()["invite"]["name"] == "mario"
+
+
+def test_remove_student_from_school(client, login, register):
+    import os
+    from app.db import SessionLocal
+    from app.media import document_path
+    from app.models import StudentDocument
+
+    school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
+    other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
+    tango = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=root).json()
+    student = register("s@example.com", course_code=course["enroll_code"])
+    client.post("/api/courses/join", json={"code": tango["enroll_code"]}, headers=student)
+    uid = client.get("/api/me", headers=student).json()["id"]
+    docs = {d["school_name"]: d for d in client.get("/api/me/documents", headers=student).json()}
+    paths = {}
+    for name, d in docs.items():
+        r = client.put(f"/api/document-types/{d['slots'][0]['type']['id']}/mine",
+                       params={"filename": "c.pdf"}, content=b"%PDF-1.4 x", headers=student)
+        with SessionLocal() as db:
+            paths[name] = document_path(db.get(StudentDocument, r.json()["document"]["id"]).file)
+
+    # Un insegnante non toglie altri insegnanti né studenti di altre scuole.
+    tid = client.get("/api/me", headers=teacher).json()["id"]
+    assert client.delete(f"/api/schools/{sid}/members/{tid}", headers=teacher).status_code == 403
+    assert client.delete(f"/api/schools/{other['id']}/members/{uid}", headers=teacher).status_code == 403
+
+    assert client.delete(f"/api/schools/{sid}/members/{uid}", headers=teacher).status_code == 204
+    me = client.get("/api/me", headers=student).json()
+    assert [m["school_name"] for m in me["memberships"]] == ["Altra"]
+    assert [c["name"] for c in client.get("/api/me/courses", headers=student).json()] == ["Tango"]
+    assert [d["school_name"] for d in client.get("/api/me/documents", headers=student).json()] == ["Altra"]
+    assert not os.path.exists(paths["Scuola Danza"]) and os.path.exists(paths["Altra"])
+    assert client.get(f"/api/schools/{sid}/students", headers=teacher).json() == []

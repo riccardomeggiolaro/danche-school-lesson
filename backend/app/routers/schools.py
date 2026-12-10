@@ -9,6 +9,7 @@ from ..db import get_db
 from ..deps import current_user, require_school_role, require_superadmin
 from ..media import delete_documents, delete_videos
 from ..models import (
+    STAFF_ROLES,
     Course,
     DocumentType,
     Enrollment,
@@ -126,8 +127,21 @@ def remove_member(
     school_id: int, user_id: int,
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ):
-    require_school_role(db, user, school_id, Role.admin)
+    """Toglie una persona dalla scuola: corsi, abbonamento e documenti di quella
+    scuola. Gli insegnanti possono togliere solo gli studenti."""
+    role = require_school_role(db, user, school_id, *STAFF_ROLES)
     m = _membership(db, school_id, user_id)
+    if role != Role.admin and m.role != Role.student:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Gli insegnanti possono togliere solo gli studenti"
+        )
+    # Documenti chiesti da questa scuola (dati sanitari: non servono più).
+    type_ids = select(DocumentType.id).where(DocumentType.school_id == school_id)
+    docs = list(db.scalars(select(StudentDocument).where(
+        StudentDocument.user_id == user_id, StudentDocument.doc_type_id.in_(type_ids))))
+    files = [d.file for d in docs]
+    for d in docs:
+        db.delete(d)
     course_ids = select(Course.id).where(Course.school_id == school_id)
     db.execute(
         delete(Enrollment).where(
@@ -136,6 +150,7 @@ def remove_member(
     )
     db.delete(m)
     db.commit()
+    delete_documents(files)
     return Response(status_code=204)
 
 

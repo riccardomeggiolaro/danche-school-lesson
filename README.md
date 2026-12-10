@@ -40,6 +40,10 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - **Studenti**: tutti gli studenti della scuola (per il gestore di tutte le scuole, divisi per
   scuola), con ricerca per nome o email. Toccando uno studente si vedono i corsi della scuola
   con una spunta: spuntare lo iscrive, togliere la spunta lo toglie dal corso.
+  In fondo alla scheda, **Togli dalla scuola** (insegnanti e gestore, con conferma): lo studente
+  esce da tutti i corsi della scuola e vengono cancellati abbonamento e documenti caricati per
+  quella scuola. L'account resta (e le altre scuole non cambiano). Gli insegnanti possono
+  togliere solo studenti; gli insegnanti li toglie il gestore.
 - **Documenti**: il gestore sceglie, per ogni scuola, quali documenti chiedere (scheda della
   scuola → "Documenti richiesti"; ogni nuova scuola parte con il certificato medico,
   obbligatorio e con scadenza). Lo studente li carica dal **Profilo** (foto o PDF, max 20 MB):
