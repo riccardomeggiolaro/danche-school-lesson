@@ -208,6 +208,10 @@ class StudentDocument(Base):
     reviewed_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Controllo automatico (Claude): esito/nota e se l'ha deciso lui.
+    ai_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_note: Mapped[str] = mapped_column(String(500), default="")
+    reviewed_by_ai: Mapped[bool] = mapped_column(Boolean, default=False)
 
     doc_type: Mapped[DocumentType] = relationship(back_populates="documents")
     user: Mapped[User] = relationship(foreign_keys=[user_id])

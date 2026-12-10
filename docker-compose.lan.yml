@@ -35,6 +35,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Lezioni}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
     volumes:
       - media:/data/media
 

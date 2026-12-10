@@ -203,13 +203,25 @@ class StudentDocument {
   final DateTime uploadedAt;
   final DateTime? expiresOn;
   final String rejectReason;
+
+  /// Convalidato o rifiutato dal controllo automatico.
+  final bool reviewedByAi;
+
+  /// Nota del controllo automatico (per esempio perché serve una verifica a mano).
+  final String aiNote;
+
+  /// Il controllo automatico non ha ancora risposto.
+  final bool aiChecking;
   StudentDocument.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         originalName = j['original_name'] ?? '',
         size = j['size'] ?? 0,
         uploadedAt = DateTime.parse(j['uploaded_at']).toLocal(),
         expiresOn = parseDate(j['expires_on']),
-        rejectReason = j['reject_reason'] ?? '';
+        rejectReason = j['reject_reason'] ?? '',
+        reviewedByAi = j['reviewed_by_ai'] ?? false,
+        aiNote = j['ai_note'] ?? '',
+        aiChecking = j['ai_checking'] ?? false;
 }
 
 /// Stato di un documento richiesto, dal peggiore al migliore.

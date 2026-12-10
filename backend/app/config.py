@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # Vuoto = quello da cui l'insegnante sta usando l'app.
     public_url: str = ""
 
+    # Controllo automatico dei documenti con Claude: vuota = solo controllo a mano.
+    anthropic_api_key: str = ""
+    ai_model: str = "claude-opus-5-5"
+
 
 @lru_cache
 def get_settings() -> Settings:

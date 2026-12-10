@@ -47,6 +47,18 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
   I documenti mancanti non bloccano le lezioni: c'è solo l'avviso (pallino sul Profilo). I file
   stanno in `MEDIA_DIR/documents` e si aprono solo con un link a scadenza, per lo studente
   stesso, gli insegnanti della scuola e il gestore.
+- **Controllo automatico dei documenti** (facoltativo, con `ANTHROPIC_API_KEY` in `.env`): appena
+  lo studente carica un documento, Claude (modello `claude-opus-5-5`) lo legge e:
+  - se è il documento giusto, leggibile, intestato allo studente e non scaduto lo **convalida**
+    con la data di scadenza (per il certificato medico sportivo senza scadenza scritta: 12 mesi
+    dal rilascio, segnalato nella nota);
+  - se è scaduto, illeggibile o non è il documento richiesto lo **rifiuta** con il motivo;
+  - se ha dubbi (nome diverso, scadenza non trovata, servizio non raggiungibile) lo lascia
+    **in attesa** con una nota per l'insegnante, che decide a mano.
+
+  Insegnanti e gestore possono sempre riconvalidare o rifiutare. I file vengono inviati ad
+  Anthropic solo per la lettura: va indicato nell'informativa privacy della scuola. Costo
+  indicativo: pochi centesimi di dollaro per documento.
 - **Abbonamento**: dalla scheda dello studente l'insegnante imposta "abilitato fino al" (+1 mese,
   +3 mesi, +1 anno, una data o senza scadenza), per scuola. Le lezioni con data successiva
   restano visibili con un lucchetto ma non si aprono; quelle precedenti restano disponibili.

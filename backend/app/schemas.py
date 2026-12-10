@@ -232,6 +232,11 @@ class DocumentOut(BaseModel):
     expires_on: date | None
     reject_reason: str
     reviewed_at: datetime | None
+    # Esito del controllo automatico.
+    reviewed_by_ai: bool = False
+    ai_note: str = ""
+    # Il controllo automatico non ha ancora risposto.
+    ai_checking: bool = False
 
 
 class DocSlotOut(BaseModel):

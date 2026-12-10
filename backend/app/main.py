@@ -34,6 +34,15 @@ def upgrade_schema() -> None:
         mcols = {c["name"] for c in inspect(engine).get_columns("memberships")}
         if "active_until" not in mcols:
             conn.execute(text("ALTER TABLE memberships ADD COLUMN active_until DATE"))
+        if inspect(engine).has_table("student_documents"):
+            dcols = {c["name"] for c in inspect(engine).get_columns("student_documents")}
+            if "ai_checked_at" not in dcols:
+                ts = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"
+                conn.execute(text(f"ALTER TABLE student_documents ADD COLUMN ai_checked_at {ts}"))
+            if "ai_note" not in dcols:
+                conn.execute(text("ALTER TABLE student_documents ADD COLUMN ai_note VARCHAR(500) DEFAULT '' NOT NULL"))
+            if "reviewed_by_ai" not in dcols:
+                conn.execute(text("ALTER TABLE student_documents ADD COLUMN reviewed_by_ai BOOLEAN DEFAULT FALSE NOT NULL"))
         # Il ruolo admin è solo del gestore: gli admin di scuola diventano insegnanti.
         conn.execute(text("UPDATE memberships SET role = 'teacher' WHERE role = 'admin'"))
         conn.execute(text("UPDATE invites SET role = 'teacher' WHERE role = 'admin'"))

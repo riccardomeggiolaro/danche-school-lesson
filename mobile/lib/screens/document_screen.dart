@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -29,11 +31,46 @@ class _DocumentScreenState extends State<DocumentScreen> {
   Future<(String, String)>? _link;
   bool _busy = false;
   double? _progress;
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     _loadLink();
+    _watchAi();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// Mentre il controllo automatico lavora, lo studente ricarica lo stato
+  /// ogni pochi secondi (al massimo per due minuti).
+  void _watchAi() {
+    _poll?.cancel();
+    if (widget.staff || _slot.document?.aiChecking != true) return;
+    var tries = 0;
+    _poll = Timer.periodic(const Duration(seconds: 3), (t) async {
+      if (++tries > 40 || !mounted) return t.cancel();
+      final session = context.read<Session>();
+      try {
+        final all = await session.api.myDocuments();
+        final fresh = all
+            .expand((s) => s.slots)
+            .where((s) => s.type.id == _slot.type.id)
+            .firstOrNull;
+        if (fresh == null || !mounted) return;
+        if (fresh.document?.aiChecking != true) {
+          t.cancel();
+          _update(fresh);
+          await session.refreshDocs();
+        }
+      } catch (_) {
+        // riprova al giro successivo
+      }
+    });
   }
 
   void _loadLink() {
@@ -76,8 +113,15 @@ class _DocumentScreenState extends State<DocumentScreen> {
           data: data,
           onProgress: (p) => mounted ? setState(() => _progress = p) : null);
       _update(slot);
+      _watchAi();
       await session.refreshDocs();
-      if (mounted) showInfo(context, 'Caricato: in attesa di convalida');
+      if (mounted) {
+        showInfo(
+            context,
+            slot.document?.aiChecking == true
+                ? 'Caricato: controllo automatico in corso'
+                : 'Caricato: in attesa di convalida');
+      }
     });
   }
 
@@ -226,6 +270,15 @@ class _DocumentScreenState extends State<DocumentScreen> {
               subtitle: Text([
                 if (!slot.type.required) 'Facoltativo',
                 if (doc != null) 'Caricato il ${formatDate(doc.uploadedAt)}',
+                if (doc != null &&
+                    doc.reviewedByAi &&
+                    slot.state != DocState.pending)
+                  'Controllo automatico',
+                if (doc != null &&
+                    doc.aiNote.isNotEmpty &&
+                    (widget.staff || slot.state == DocState.pending) &&
+                    doc.aiNote != doc.rejectReason)
+                  doc.aiNote,
                 if (slot.type.hasExpiry && doc == null)
                   'Serve un documento in corso di validità',
               ].join(' · ')),
@@ -256,8 +309,8 @@ class _DocumentScreenState extends State<DocumentScreen> {
             const SizedBox(height: 16),
             Text(
               'Il documento lo vedono solo gli insegnanti della scuola e il '
-              'gestore. Dopo il caricamento resta "in attesa" finché non viene '
-              'convalidato.',
+              'gestore. Dopo il caricamento viene controllato (in automatico o '
+              'da un insegnante).',
               style: theme.textTheme.bodySmall,
             ),
           ] else if (doc == null)

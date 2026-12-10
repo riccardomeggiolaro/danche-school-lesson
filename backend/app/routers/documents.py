@@ -4,11 +4,21 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import ai_check
 from ..db import get_db
 from ..deps import current_user, require_school_role, require_superadmin, role_in_school
 from ..media import (
@@ -108,6 +118,13 @@ def _doc_out(doc: StudentDocument) -> DocumentOut:
         expires_on=doc.expires_on,
         reject_reason=doc.reject_reason,
         reviewed_at=doc.reviewed_at,
+        reviewed_by_ai=doc.reviewed_by_ai,
+        ai_note=doc.ai_note,
+        ai_checking=(
+            ai_check.enabled()
+            and doc.status == DocStatus.pending.value
+            and doc.ai_checked_at is None
+        ),
     )
 
 
@@ -240,6 +257,7 @@ def my_documents(user: User = Depends(current_user), db: Session = Depends(get_d
 async def upload_my_document(
     type_id: int,
     request: Request,
+    background: BackgroundTasks,
     filename: str = Query(min_length=1, max_length=255),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
@@ -296,8 +314,13 @@ async def upload_my_document(
     doc.uploaded_at = datetime.now(timezone.utc)
     doc.reviewed_at = None
     doc.reviewed_by_id = None
+    doc.reviewed_by_ai = False
+    doc.ai_checked_at = None
+    doc.ai_note = ""
     db.commit()
     delete_documents([old_file])
+    if ai_check.enabled():
+        background.add_task(ai_check.review_document, doc.id, doc.file)
     return DocSlotOut(
         type=DocumentTypeOut.model_validate(t), state=doc_state(doc), document=_doc_out(doc)
     )
@@ -344,6 +367,7 @@ def approve(
     doc.reject_reason = ""
     doc.reviewed_at = datetime.now(timezone.utc)
     doc.reviewed_by_id = user.id
+    doc.reviewed_by_ai = False
     db.commit()
     return DocSlotOut(
         type=DocumentTypeOut.model_validate(doc.doc_type),
@@ -363,6 +387,7 @@ def reject(
     doc.reject_reason = data.reason.strip()
     doc.reviewed_at = datetime.now(timezone.utc)
     doc.reviewed_by_id = user.id
+    doc.reviewed_by_ai = False
     db.commit()
     return DocSlotOut(
         type=DocumentTypeOut.model_validate(doc.doc_type),

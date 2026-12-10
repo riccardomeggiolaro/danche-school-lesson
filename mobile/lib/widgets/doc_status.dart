@@ -36,7 +36,9 @@ String docStateText(DocSlot slot) {
   return switch (slot.state) {
     DocState.missing =>
       slot.type.required ? 'Da caricare' : 'Facoltativo: non caricato',
-    DocState.pending => 'In attesa di convalida',
+    DocState.pending => d != null && d.aiChecking
+        ? 'Controllo automatico in corso…'
+        : 'In attesa di convalida',
     DocState.rejected => d != null && d.rejectReason.isNotEmpty
         ? 'Rifiutato: ${d.rejectReason}'
         : 'Rifiutato: ricaricalo',
