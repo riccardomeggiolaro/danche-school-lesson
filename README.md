@@ -26,6 +26,10 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
 - Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
 - Una persona può essere insegnante in una scuola e studente in un'altra.
+- Menu in basso: **Corsi** e **Profilo** per tutti, **Scuola** per gli admin (**Scuole** per il
+  gestore). "Ho un invito da insegnante" nel Profilo compare solo a insegnanti e admin, per
+  entrare in un'altra scuola; uno studente che diventa insegnante lo promuove l'admin dalla
+  sezione Scuola. Gli studenti non possono lasciare un corso da soli: li rimuove l'insegnante.
 - Admin e insegnanti di una scuola gestiscono le lezioni di tutti i corsi di quella scuola.
 
 ## I video
@@ -106,9 +110,9 @@ interattiva su `https://<DOMAIN>/docs`.
 ### Primo utilizzo
 
 1. Nell'app accedi con `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`.
-2. Menu → **Gestione scuole** → **Nuova scuola**, apri la scuola → **Invita insegnante** → ruolo
-   **Admin**: dai il codice al responsabile della scuola.
-3. L'admin si registra con "Ho un invito da insegnante" e da **Gestisci &lt;scuola&gt;** invita gli
+2. Sezione **Scuole** (menu in basso) → **Nuova scuola**, apri la scuola → **Invita insegnante**
+   → ruolo **Admin**: dai il codice al responsabile della scuola.
+3. L'admin si registra con "Ho un invito da insegnante" e dalla sezione **Scuola** invita gli
    insegnanti.
 4. L'insegnante crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
    di iscrizione; poi aggiunge le lezioni con **Nuova lezione**.

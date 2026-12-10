@@ -106,13 +106,6 @@ class _CourseScreenState extends State<CourseScreen> {
             await _api.deleteCourse(c.id);
             if (mounted) Navigator.pop(context);
           }
-        case 'leave':
-          if (await confirmDialog(context, 'Lasciare il corso?',
-              'Per rientrare ti servirà di nuovo il codice del corso.',
-              confirm: 'Lascia')) {
-            await _api.leaveCourse(c.id);
-            if (mounted) Navigator.pop(context);
-          }
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -137,25 +130,18 @@ class _CourseScreenState extends State<CourseScreen> {
         RefreshIndicator(onRefresh: _load, child: _lessonList(staff));
     final menu = PopupMenuButton<String>(
       onSelected: _courseMenu,
-      itemBuilder: (_) => staff
-          ? [
-              const PopupMenuItem(value: 'edit', child: Text('Modifica corso')),
-              const PopupMenuItem(
-                  value: 'code', child: Text('Rigenera codice iscrizione')),
-              if (c.myRole == Role.admin)
-                const PopupMenuItem(
-                    value: 'delete', child: Text('Elimina corso')),
-            ]
-          : [
-              const PopupMenuItem(
-                  value: 'leave', child: Text('Lascia il corso'))
-            ],
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'edit', child: Text('Modifica corso')),
+        const PopupMenuItem(
+            value: 'code', child: Text('Rigenera codice iscrizione')),
+        if (c.myRole == Role.admin)
+          const PopupMenuItem(value: 'delete', child: Text('Elimina corso')),
+      ],
     );
 
+    // Gli studenti vedono solo le lezioni, senza azioni sul corso.
     if (!staff) {
-      return Scaffold(
-          appBar: AppBar(title: Text(c.name), actions: [menu]),
-          body: lessonsView);
+      return Scaffold(appBar: AppBar(title: Text(c.name)), body: lessonsView);
     }
     return DefaultTabController(
       length: 2,

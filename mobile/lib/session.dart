@@ -16,6 +16,13 @@ class Session extends ChangeNotifier {
 
   bool get loggedIn => me != null;
 
+  /// Cresce quando l'elenco dei corsi va ricaricato (es. iscrizione dal Profilo).
+  int coursesVersion = 0;
+  void coursesChanged() {
+    coursesVersion++;
+    notifyListeners();
+  }
+
   String get serverUrl => api.baseUrl;
 
   Future<void> setServerUrl(String url) async {

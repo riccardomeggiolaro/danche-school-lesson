@@ -8,6 +8,8 @@ import 'course_screen.dart';
 import 'platform_screen.dart';
 import 'school_screen.dart';
 
+/// Schermata principale con il menu in basso. Le voci dipendono dal ruolo:
+/// Corsi per tutti, Scuola per gli admin (Scuole per il gestore), Profilo.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -15,7 +17,62 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.watch<Session>().me!;
+    final showSchool = me.isSuperadmin || me.adminOf.isNotEmpty;
+    final tabs = <(NavigationDestination, Widget)>[
+      (
+        const NavigationDestination(
+            icon: Icon(Icons.video_library_outlined),
+            selectedIcon: Icon(Icons.video_library),
+            label: 'Corsi'),
+        const CoursesTab(),
+      ),
+      if (showSchool)
+        (
+          NavigationDestination(
+              icon: const Icon(Icons.school_outlined),
+              selectedIcon: const Icon(Icons.school),
+              label: me.isSuperadmin ? 'Scuole' : 'Scuola'),
+          me.isSuperadmin ? const PlatformScreen() : const SchoolTab(),
+        ),
+      (
+        const NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profilo'),
+        const ProfileTab(),
+      ),
+    ];
+    // Se cambiano i ruoli (es. l'utente esce da una scuola) l'indice può non esistere più.
+    final index = _index.clamp(0, tabs.length - 1);
+    return Scaffold(
+      body: IndexedStack(
+        index: index,
+        children: [for (final t in tabs) t.$2],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        destinations: [for (final t in tabs) t.$1],
+      ),
+    );
+  }
+}
+
+/// Elenco dei corsi visibili, raggruppati per scuola.
+class CoursesTab extends StatefulWidget {
+  const CoursesTab({super.key});
+  @override
+  State<CoursesTab> createState() => _CoursesTabState();
+}
+
+class _CoursesTabState extends State<CoursesTab> {
   late Future<List<Course>> _courses;
+  late int _version;
 
   @override
   void initState() {
@@ -24,7 +81,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _load() {
-    _courses = context.read<Session>().api.myCourses();
+    final session = context.read<Session>();
+    _version = session.coursesVersion;
+    _courses = session.api.myCourses();
   }
 
   Future<void> _reload() async {
@@ -34,43 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _joinCourse() async {
-    final code = await askText(context,
-        title: 'Iscriviti a un corso',
-        label: 'Codice del corso',
-        code: true,
-        confirm: 'Iscriviti');
-    if (code == null || code.isEmpty || !mounted) return;
-    try {
-      await context.read<Session>().api.joinCourse(code);
-      if (!mounted) return;
-      showInfo(context, 'Iscrizione completata');
-      await _reload();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _acceptInvite() async {
-    final code = await askText(context,
-        title: 'Invito da insegnante',
-        label: 'Codice invito',
-        code: true,
-        confirm: 'Usa invito');
-    if (code == null || code.isEmpty || !mounted) return;
-    try {
-      await context.read<Session>().api.acceptInvite(code);
-      if (!mounted) return;
-      showInfo(context, 'Invito accettato');
-      await _reload();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _openPlatform() async {
-    await Navigator.push(
-        context, MaterialPageRoute(builder: (_) => const PlatformScreen()));
-    if (mounted) _reload();
+    if (await joinCourseDialog(context) && mounted) await _reload();
   }
 
   Future<void> _newCourse(Membership school) async {
@@ -101,55 +124,14 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
+    if (session.coursesVersion != _version) _load();
     final me = session.me!;
+    final student = me.staffOf.isEmpty;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('I miei corsi'),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              switch (v) {
-                case 'join':
-                  _joinCourse();
-                case 'invite':
-                  _acceptInvite();
-                case 'platform':
-                  _openPlatform();
-                case 'logout':
-                  session.logout();
-                default:
-                  final id = int.parse(v.substring(7));
-                  final m = me.adminOf.firstWhere((m) => m.schoolId == id);
-                  await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => SchoolScreen(membership: m)));
-                  _reload();
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                  value: 'join', child: Text('Iscriviti a un corso')),
-              const PopupMenuItem(
-                  value: 'invite', child: Text('Ho un invito da insegnante')),
-              for (final m in me.adminOf)
-                PopupMenuItem(
-                    value: 'school:${m.schoolId}',
-                    child: Text('Gestisci ${m.schoolName}')),
-              if (me.isSuperadmin)
-                const PopupMenuItem(
-                    value: 'platform', child: Text('Gestione scuole')),
-              PopupMenuItem(value: 'logout', child: Text('Esci (${me.name})')),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: me.isSuperadmin && me.staffOf.isEmpty
-          ? FloatingActionButton.extended(
-              onPressed: _openPlatform,
-              icon: const Icon(Icons.school),
-              label: const Text('Gestione scuole'))
-          : me.staffOf.isEmpty
+      appBar: AppBar(title: const Text('I miei corsi')),
+      floatingActionButton: me.isSuperadmin && student
+          ? null
+          : student
               ? FloatingActionButton.extended(
                   onPressed: _joinCourse,
                   icon: const Icon(Icons.add),
@@ -174,9 +156,9 @@ class _HomeScreenState extends State<HomeScreen> {
             if (courses.isEmpty) {
               return EmptyState(
                 icon: Icons.video_library_outlined,
-                text: me.isSuperadmin && me.staffOf.isEmpty
-                    ? 'Sei il gestore della piattaforma.\nCrea una scuola da "Gestione scuole" e invita il suo admin.'
-                    : me.staffOf.isEmpty
+                text: me.isSuperadmin && student
+                    ? 'Sei il gestore della piattaforma.\nCrea una scuola dalla sezione "Scuole" e invita il suo admin.'
+                    : student
                         ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
                         : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
               );
@@ -219,5 +201,141 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Sezione "Scuola" per gli admin: la gestione della scuola, o l'elenco se
+/// sono admin di più scuole.
+class SchoolTab extends StatelessWidget {
+  const SchoolTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final schools = context.watch<Session>().me!.adminOf;
+    if (schools.length == 1) {
+      return SchoolScreen(
+          key: ValueKey(schools.first.schoolId), membership: schools.first);
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Le mie scuole')),
+      body: ListView(children: [
+        for (final m in schools)
+          ListTile(
+            leading: const Icon(Icons.school),
+            title: Text(m.schoolName),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => SchoolScreen(membership: m))),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Profilo: dati dell'account, ruoli, server ed esci.
+class ProfileTab extends StatelessWidget {
+  const ProfileTab({super.key});
+
+  Future<void> _acceptInvite(BuildContext context) async {
+    final session = context.read<Session>();
+    final code = await askText(context,
+        title: 'Invito da insegnante',
+        label: 'Codice invito',
+        code: true,
+        confirm: 'Usa invito');
+    if (code == null || code.isEmpty || !context.mounted) return;
+    try {
+      await session.api.acceptInvite(code);
+      await session.refresh();
+      session.coursesChanged();
+      if (context.mounted) showInfo(context, 'Invito accettato');
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.watch<Session>();
+    final me = session.me!;
+    final staff = me.isSuperadmin || me.staffOf.isNotEmpty;
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profilo')),
+      body: ListView(children: [
+        ListTile(
+          leading: CircleAvatar(
+              child: Text(me.name.isEmpty ? '?' : me.name[0].toUpperCase())),
+          title: Text(me.name, style: theme.textTheme.titleMedium),
+          subtitle: Text(me.email),
+        ),
+        if (me.isSuperadmin)
+          const ListTile(
+            leading: Icon(Icons.admin_panel_settings),
+            title: Text('Gestore della piattaforma'),
+          ),
+        for (final m in me.memberships)
+          ListTile(
+            leading: const Icon(Icons.school_outlined),
+            title: Text(m.schoolName),
+            subtitle: Text(roleLabel(m.role)),
+          ),
+        const Divider(),
+        if (staff) ...[
+          ListTile(
+            leading: const Icon(Icons.vpn_key_outlined),
+            title: const Text('Ho un invito da insegnante'),
+            subtitle: const Text('Per entrare in un\'altra scuola'),
+            onTap: () => _acceptInvite(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.add),
+            title: const Text('Iscriviti a un corso'),
+            subtitle: const Text('Come studente, con il codice del corso'),
+            onTap: () async {
+              if (await joinCourseDialog(context)) {
+                await session.refresh();
+                session.coursesChanged();
+              }
+            },
+          ),
+        ],
+        ListTile(
+          leading: const Icon(Icons.dns_outlined),
+          title: const Text('Server'),
+          subtitle: Text(session.serverUrl),
+        ),
+        ListTile(
+          leading: Icon(Icons.logout, color: theme.colorScheme.error),
+          title: Text('Esci', style: TextStyle(color: theme.colorScheme.error)),
+          onTap: () async {
+            if (await confirmDialog(context, 'Uscire?',
+                'Dovrai inserire di nuovo email e password.',
+                confirm: 'Esci')) {
+              session.logout();
+            }
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Chiede il codice del corso e iscrive l'utente. Ritorna true se iscritto.
+Future<bool> joinCourseDialog(BuildContext context) async {
+  final api = context.read<Session>().api;
+  final code = await askText(context,
+      title: 'Iscriviti a un corso',
+      label: 'Codice del corso',
+      code: true,
+      confirm: 'Iscriviti');
+  if (code == null || code.isEmpty || !context.mounted) return false;
+  try {
+    await api.joinCourse(code);
+    if (context.mounted) showInfo(context, 'Iscrizione completata');
+    return true;
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return false;
   }
 }

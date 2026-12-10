@@ -155,8 +155,6 @@ class Api {
           .toList();
   Future<void> removeStudent(int courseId, int userId) =>
       delete('/courses/$courseId/students/$userId');
-  Future<void> leaveCourse(int courseId) =>
-      delete('/courses/$courseId/enrollment');
 
   // --- lezioni
   Future<List<Lesson>> lessons(int courseId) async =>
