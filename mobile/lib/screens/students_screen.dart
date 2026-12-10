@@ -255,6 +255,7 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
   SchoolDocs? _docs;
   Object? _error;
   late final Set<int> _enrolled = {...widget.student.courseIds};
+  late final Map<int, DateTime> _since = {...widget.student.visibleFrom};
   final Set<int> _busy = {};
 
   @override
@@ -354,6 +355,33 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
     if (picked != null) await _setSubscription(picked);
   }
 
+  /// Cambia il giorno da cui lo studente vede le lezioni del corso.
+  Future<void> _editSince(Course c) async {
+    final session = context.read<Session>();
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Vede le lezioni di ${c.name} dal',
+      initialDate: _since[c.id] ?? today(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(today().year + 5),
+    );
+    if (picked == null) return;
+    setState(() => _busy.add(c.id));
+    try {
+      await session.api.setVisibleFrom(c.id, widget.student.userId, picked);
+      _since[c.id] = picked;
+      session.coursesChanged();
+      if (mounted) {
+        showInfo(context,
+            '${widget.student.name} vede le lezioni di "${c.name}" dal ${formatDate(picked)}');
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy.remove(c.id));
+    }
+  }
+
   Future<void> _toggle(Course c, bool add) async {
     final session = context.read<Session>();
     setState(() => _busy.add(c.id));
@@ -361,6 +389,7 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
       if (add) {
         await session.api.addStudent(c.id, widget.student.userId);
         _enrolled.add(c.id);
+        _since[c.id] = today();
       } else {
         await session.api.removeStudent(c.id, widget.student.userId);
         _enrolled.remove(c.id);
@@ -446,26 +475,44 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
               if (courses.isEmpty)
                 const ListTile(title: Text('La scuola non ha ancora corsi.')),
               for (final c in courses)
-                CheckboxListTile(
-                  value: _enrolled.contains(c.id),
-                  title: Text(c.name),
-                  subtitle: Text(
-                      '${c.lessonCount} lezion${c.lessonCount == 1 ? 'e' : 'i'}'),
-                  secondary: _busy.contains(c.id)
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.video_library_outlined),
-                  onChanged: _busy.contains(c.id)
-                      ? null
-                      : (v) => _toggle(c, v ?? false),
-                ),
+                Builder(builder: (context) {
+                  final enrolled = _enrolled.contains(c.id);
+                  final busy = _busy.contains(c.id);
+                  final since = _since[c.id];
+                  return ListTile(
+                    leading: busy
+                        ? const SizedBox(
+                            width: 40,
+                            height: 24,
+                            child: Center(
+                                child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2))))
+                        : Checkbox(
+                            value: enrolled,
+                            onChanged: (v) => _toggle(c, v ?? false)),
+                    title: Text(c.name),
+                    subtitle: Text(
+                        '${c.lessonCount} lezion${c.lessonCount == 1 ? 'e' : 'i'}'),
+                    onTap: busy ? null : () => _toggle(c, !enrolled),
+                    // Iscritto: da che giorno vede le lezioni (si può cambiare).
+                    trailing: enrolled && since != null
+                        ? TextButton.icon(
+                            icon: const Icon(Icons.edit_calendar, size: 18),
+                            label: Text('dal ${formatDate(since)}'),
+                            onPressed: busy ? null : () => _editSince(c),
+                          )
+                        : null,
+                  );
+                }),
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
                     'Spunta un corso per iscrivere lo studente, togli la spunta per toglierlo. '
-                    'Resta comunque tra gli studenti della scuola.'),
+                    'Lo studente vede le lezioni dal giorno dell\'iscrizione: tocca la data '
+                    'per cambiarla. Resta comunque tra gli studenti della scuola.'),
               ),
             ]),
     );

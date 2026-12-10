@@ -136,10 +136,14 @@ class Student {
   final int userId;
   final String name;
   final String email;
+
+  /// Da che giorno vede le lezioni del corso.
+  final DateTime visibleFrom;
   Student.fromJson(Map<String, dynamic> j)
       : userId = j['user_id'],
         name = j['name'],
-        email = j['email'];
+        email = j['email'],
+        visibleFrom = DateTime.parse(j['visible_from']);
 }
 
 /// Studente della scuola con i corsi (di quella scuola) a cui è iscritto.
@@ -148,6 +152,9 @@ class SchoolStudent {
   final String name;
   final String email;
   final Set<int> courseIds;
+
+  /// Per corso: da che giorno lo studente vede le lezioni.
+  final Map<int, DateTime> visibleFrom;
   final DateTime? activeUntil;
 
   /// Documenti obbligatori mancanti, rifiutati o scaduti.
@@ -163,6 +170,10 @@ class SchoolStudent {
         name = j['name'],
         email = j['email'],
         courseIds = {for (final id in j['course_ids'] as List) id as int},
+        visibleFrom = {
+          for (final e in ((j['visible_from'] ?? {}) as Map).entries)
+            int.parse(e.key.toString()): DateTime.parse(e.value)
+        },
         activeUntil = parseDate(j['active_until']),
         docsTodo = j['docs_todo'] ?? 0,
         docsPending = j['docs_pending'] ?? 0,

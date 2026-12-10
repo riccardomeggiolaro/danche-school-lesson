@@ -25,6 +25,12 @@ def upgrade_schema() -> None:
             conn.execute(text(f"ALTER TABLE lessons ADD COLUMN video_size {big}"))
         if engine.dialect.name == "postgresql":
             conn.execute(text("ALTER TABLE lessons ALTER COLUMN video_url DROP NOT NULL"))
+        ecols = {c["name"] for c in inspect(engine).get_columns("enrollments")}
+        if "visible_from" not in ecols:
+            # Gli iscritti esistenti vedono le lezioni dal giorno in cui si sono iscritti.
+            conn.execute(text("ALTER TABLE enrollments ADD COLUMN visible_from DATE"))
+            day = "CAST(created_at AS DATE)" if engine.dialect.name == "postgresql" else "date(created_at)"
+            conn.execute(text(f"UPDATE enrollments SET visible_from = {day} WHERE visible_from IS NULL"))
         mcols = {c["name"] for c in inspect(engine).get_columns("memberships")}
         if "active_until" not in mcols:
             conn.execute(text("ALTER TABLE memberships ADD COLUMN active_until DATE"))

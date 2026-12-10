@@ -1,3 +1,6 @@
+from datetime import date
+
+TODAY = date.today().isoformat()
 VIDEO = "https://cdn.example.com/lezioni/lezione-1.mp4?token=abc"
 
 
@@ -26,7 +29,7 @@ def test_full_flow(client, login, register):
     assert r.status_code == 400
 
     r = client.post(f"/api/courses/{course['id']}/lessons", json={
-        "title": "Lezione 1", "lesson_date": "2026-12-01", "video_url": VIDEO,
+        "title": "Lezione 1", "lesson_date": TODAY, "video_url": VIDEO,
     }, headers=teacher)
     assert r.status_code == 201, r.text
     lesson = r.json()
@@ -49,7 +52,7 @@ def test_full_flow(client, login, register):
 
     # Lo studente non può creare lezioni né vedere gli iscritti.
     r = client.post(f"/api/courses/{course['id']}/lessons", json={
-        "title": "x", "lesson_date": "2026-12-01", "video_url": VIDEO,
+        "title": "x", "lesson_date": TODAY, "video_url": VIDEO,
     }, headers=student)
     assert r.status_code == 403
     assert client.get(f"/api/courses/{course['id']}/students", headers=student).status_code == 403
@@ -73,7 +76,7 @@ def test_other_school_isolated(client, login, register):
     inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
     other_teacher = register("other@example.com", invite_code=inv["code"])
     r = client.post(f"/api/courses/{course['id']}/lessons", json={
-        "title": "x", "lesson_date": "2026-12-01", "video_url": VIDEO,
+        "title": "x", "lesson_date": TODAY, "video_url": VIDEO,
     }, headers=other_teacher)
     assert r.status_code == 403
     assert client.get(f"/api/schools/{school['id']}/members", headers=other_teacher).status_code == 403
@@ -87,7 +90,7 @@ def test_video_url_validation(client, login, register):
     _, _, teacher, course = setup_school(client, login, register)
     for bad in ("http://x.com/a.mp4", "ftp://x/a.mp4", "non un link"):
         r = client.post(f"/api/courses/{course['id']}/lessons", json={
-            "title": "x", "lesson_date": "2026-12-01", "video_url": bad,
+            "title": "x", "lesson_date": TODAY, "video_url": bad,
         }, headers=teacher)
         assert r.status_code == 422, bad
     cases = {
@@ -99,7 +102,7 @@ def test_video_url_validation(client, login, register):
     }
     for url, kind in cases.items():
         r = client.post(f"/api/courses/{course['id']}/lessons", json={
-            "title": "x", "lesson_date": "2026-12-01", "video_url": url,
+            "title": "x", "lesson_date": TODAY, "video_url": url,
         }, headers=teacher)
         assert r.status_code == 201, r.text
         assert r.json()["video_kind"] == kind

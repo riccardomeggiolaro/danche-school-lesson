@@ -1,3 +1,4 @@
+from datetime import date
 import os
 
 from app.media import video_path
@@ -8,7 +9,7 @@ DATA = bytes(range(256)) * 400  # ~100 KB
 
 def new_upload_lesson(client, headers, course_id):
     r = client.post(f"/api/courses/{course_id}/lessons", json={
-        "title": "Caricata", "lesson_date": "2026-12-05", "source": "upload",
+        "title": "Caricata", "lesson_date": date.today().isoformat(), "source": "upload",
     }, headers=headers)
     assert r.status_code == 201, r.text
     assert r.json()["video_kind"] is None

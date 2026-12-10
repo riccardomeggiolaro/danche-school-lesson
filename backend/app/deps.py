@@ -89,3 +89,12 @@ def student_active_until(db: Session, user: User, school_id: int):
             Membership.role == Role.student,
         )
     )
+
+
+def student_visible_from(db: Session, user: User, course_id: int):
+    """Da che giorno lo studente vede le lezioni del corso (None se non iscritto)."""
+    return db.scalar(
+        select(Enrollment.visible_from).where(
+            Enrollment.user_id == user.id, Enrollment.course_id == course_id
+        )
+    )

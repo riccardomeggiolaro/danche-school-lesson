@@ -14,6 +14,7 @@ from ..deps import (
     get_course,
     require_course_staff,
     student_active_until,
+    student_visible_from,
 )
 from ..media import VIDEO_TYPES, delete_videos, new_video_name, video_path
 from ..models import STAFF_ROLES, Lesson, Role, User
@@ -60,6 +61,11 @@ def _out(lesson: Lesson, role: Role, active_until=None) -> LessonOut:
     )
 
 
+def visible_to_student(lesson: Lesson, visible_from) -> bool:
+    """Lo studente vede le lezioni con video dal giorno dell'iscrizione in poi."""
+    return has_video(lesson) and (visible_from is None or lesson.lesson_date >= visible_from)
+
+
 def is_locked(lesson: Lesson, role: Role, active_until) -> bool:
     """Lo studente vede solo le lezioni con data entro la fine dell'abbonamento."""
     return role == Role.student and active_until is not None and lesson.lesson_date > active_until
@@ -81,9 +87,12 @@ def list_lessons(course_id: int, user: User = Depends(current_user), db: Session
         .where(Lesson.course_id == course_id)
         .order_by(Lesson.lesson_date.desc(), Lesson.id.desc())
     )
-    until = student_active_until(db, user, course.school_id) if role == Role.student else None
-    # Gli studenti non vedono le lezioni il cui file è ancora da caricare.
-    return [_out(x, role, until) for x in lessons if role in STAFF_ROLES or has_video(x)]
+    if role in STAFF_ROLES:
+        return [_out(x, role) for x in lessons]
+    until = student_active_until(db, user, course.school_id)
+    since = student_visible_from(db, user, course.id)
+    # Gli studenti non vedono le lezioni senza video né quelle prima dell'iscrizione.
+    return [_out(x, role, until) for x in lessons if visible_to_student(x, since)]
 
 
 @router.post("/courses/{course_id}/lessons", response_model=LessonOut, status_code=201)
@@ -111,7 +120,9 @@ def create_lesson(
 def read_lesson(lesson_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     lesson = _lesson(db, lesson_id)
     role = course_access(db, user, lesson.course)
-    if role not in STAFF_ROLES and not has_video(lesson):
+    if role not in STAFF_ROLES and not visible_to_student(
+        lesson, student_visible_from(db, user, lesson.course_id)
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lezione non trovata")
     until = student_active_until(db, user, lesson.course.school_id) if role == Role.student else None
     return _out(lesson, role, until)
@@ -218,6 +229,10 @@ def play(lesson_id: int, user: User = Depends(current_user), db: Session = Depen
     """Dice al player cosa aprire, solo a chi può vedere il corso."""
     lesson = _lesson(db, lesson_id)
     role = course_access(db, user, lesson.course)
+    if role == Role.student and not visible_to_student(
+        lesson, student_visible_from(db, user, lesson.course_id)
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lezione non trovata")
     until = student_active_until(db, user, lesson.course.school_id) if role == Role.student else None
     if is_locked(lesson, role, until):
         raise HTTPException(

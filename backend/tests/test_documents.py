@@ -100,6 +100,10 @@ def test_subscription_locks_later_lessons(client, login, register):
             "title": d, "lesson_date": d, "video_url": "https://x.com/v.mp4",
         }, headers=teacher)
 
+    # Lezioni vecchie: l'insegnante le rende visibili da inizio anno.
+    r = client.put(f"/api/courses/{course['id']}/students/{uid}/visible-from",
+                   json={"visible_from": "2026-01-01"}, headers=teacher)
+    assert r.status_code == 204
     r = client.put(f"/api/schools/{sid}/students/{uid}/subscription",
                    json={"active_until": "2026-03-31"}, headers=student)
     assert r.status_code == 403
@@ -128,3 +132,37 @@ def test_subscription_locks_later_lessons(client, login, register):
     # Senza limite tutto torna visibile.
     client.put(f"/api/schools/{sid}/students/{uid}/subscription", json={"active_until": None}, headers=teacher)
     assert client.get(f"/api/lessons/{locked['id']}/play", headers=student).status_code == 200
+
+
+def test_lessons_visible_from_enrollment(client, login, register):
+    school, root, teacher, course = setup_school(client, login, register)
+    today = date.today()
+    old = (today - timedelta(days=30)).isoformat()
+    new = (today + timedelta(days=1)).isoformat()
+    ids = {}
+    for d in (old, today.isoformat(), new):
+        ids[d] = client.post(f"/api/courses/{course['id']}/lessons", json={
+            "title": d, "lesson_date": d, "video_url": "https://x.com/v.mp4",
+        }, headers=teacher).json()["id"]
+    student, uid = _student(client, register, course)
+
+    # Dal giorno dell'iscrizione in poi: la lezione vecchia non c'è.
+    titles = [x["title"] for x in client.get(f"/api/courses/{course['id']}/lessons", headers=student).json()]
+    assert sorted(titles) == sorted([today.isoformat(), new])
+    assert client.get(f"/api/lessons/{ids[old]}/play", headers=student).status_code == 404
+    assert client.get(f"/api/lessons/{ids[old]}", headers=student).status_code == 404
+    mine = client.get("/api/me/courses", headers=student).json()
+    assert mine[0]["lesson_count"] == 2
+
+    rows = client.get(f"/api/schools/{school['id']}/students", headers=teacher).json()
+    assert rows[0]["visible_from"] == {str(course["id"]): today.isoformat()}
+    students = client.get(f"/api/courses/{course['id']}/students", headers=teacher).json()
+    assert students[0]["visible_from"] == today.isoformat()
+
+    # L'insegnante anticipa la data: ora la vede.
+    assert client.put(f"/api/courses/{course['id']}/students/{uid}/visible-from",
+                      json={"visible_from": old}, headers=student).status_code == 403
+    client.put(f"/api/courses/{course['id']}/students/{uid}/visible-from",
+               json={"visible_from": old}, headers=teacher)
+    assert client.get(f"/api/lessons/{ids[old]}/play", headers=student).status_code == 200
+    assert client.get("/api/me/courses", headers=student).json()[0]["lesson_count"] == 3

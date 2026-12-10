@@ -10,10 +10,18 @@ from ..deps import (
     require_course_staff,
     require_school_role,
     role_in_school,
+    student_visible_from,
 )
 from ..media import delete_videos
 from ..models import STAFF_ROLES, Course, Enrollment, Lesson, Membership, Role, School, User
-from ..schemas import CourseIn, CourseOut, CoursePatch, SchoolStudentOut, StudentOut
+from ..schemas import (
+    CourseIn,
+    CourseOut,
+    CoursePatch,
+    SchoolStudentOut,
+    StudentOut,
+    VisibleFromIn,
+)
 from ..security import random_code
 from .documents import school_types, summarize, user_docs
 
@@ -27,10 +35,13 @@ def _new_enroll_code(db: Session) -> str:
             return code
 
 
-def _out(db: Session, course: Course, role: Role) -> CourseOut:
+def _out(db: Session, course: Course, role: Role, user: User | None = None) -> CourseOut:
     q = select(func.count(Lesson.id)).where(Lesson.course_id == course.id)
     if role not in STAFF_ROLES:
         q = q.where(or_(Lesson.video_file.is_not(None), Lesson.video_url.is_not(None)))
+        since = student_visible_from(db, user, course.id) if user else None
+        if since is not None:
+            q = q.where(Lesson.lesson_date >= since)
     count = db.scalar(q) or 0
     return CourseOut(
         id=course.id,
@@ -59,7 +70,7 @@ def my_courses(user: User = Depends(current_user), db: Session = Depends(get_db)
         if m.role == Role.student:
             q = q.join(Enrollment).where(Enrollment.user_id == user.id)
         for course in db.scalars(q.order_by(Course.name)):
-            out.append(_out(db, course, m.role))
+            out.append(_out(db, course, m.role, user))
     out.sort(key=lambda c: (c.school_name.lower(), c.name.lower()))
     return out
 
@@ -72,7 +83,7 @@ def school_courses(school_id: int, user: User = Depends(current_user), db: Sessi
     q = select(Course).where(Course.school_id == school_id)
     if role == Role.student:
         q = q.join(Enrollment).where(Enrollment.user_id == user.id)
-    return [_out(db, c, role) for c in db.scalars(q.order_by(Course.name))]
+    return [_out(db, c, role, user) for c in db.scalars(q.order_by(Course.name))]
 
 
 @router.post("/schools/{school_id}/courses", response_model=CourseOut, status_code=201)
@@ -97,7 +108,7 @@ def create_course(
 @router.get("/courses/{course_id}", response_model=CourseOut)
 def read_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     course = get_course(db, course_id)
-    return _out(db, course, course_access(db, user, course))
+    return _out(db, course, course_access(db, user, course), user)
 
 
 @router.patch("/courses/{course_id}", response_model=CourseOut)
@@ -141,12 +152,15 @@ def list_students(course_id: int, user: User = Depends(current_user), db: Sessio
     course = get_course(db, course_id)
     require_course_staff(db, user, course)
     rows = db.execute(
-        select(User.id, User.name, User.email, Enrollment.created_at)
+        select(User.id, User.name, User.email, Enrollment.created_at, Enrollment.visible_from)
         .join(Enrollment, Enrollment.user_id == User.id)
         .where(Enrollment.course_id == course_id)
         .order_by(User.name)
     ).all()
-    return [StudentOut(user_id=r[0], name=r[1], email=r[2], enrolled_at=r[3]) for r in rows]
+    return [
+        StudentOut(user_id=r[0], name=r[1], email=r[2], enrolled_at=r[3], visible_from=r[4])
+        for r in rows
+    ]
 
 
 @router.get("/schools/{school_id}/students", response_model=list[SchoolStudentOut])
@@ -161,19 +175,20 @@ def school_students(school_id: int, user: User = Depends(current_user), db: Sess
         .where(Membership.school_id == school_id, Membership.role == Role.student)
         .order_by(func.lower(User.name))
     ).all()
-    enrolled: dict[int, list[int]] = {}
-    for uid, cid in db.execute(
-        select(Enrollment.user_id, Enrollment.course_id)
+    enrolled: dict[int, dict[int, object]] = {}
+    for uid, cid, since in db.execute(
+        select(Enrollment.user_id, Enrollment.course_id, Enrollment.visible_from)
         .join(Course, Course.id == Enrollment.course_id)
         .where(Course.school_id == school_id)
     ):
-        enrolled.setdefault(uid, []).append(cid)
+        enrolled.setdefault(uid, {})[cid] = since
     types = school_types(db, school_id)
     out = []
     for r in students:
         todo, pending, expiring = summarize(types, user_docs(db, r[0], [t.id for t in types]))
         out.append(SchoolStudentOut(
-            user_id=r[0], name=r[1], email=r[2], course_ids=sorted(enrolled.get(r[0], [])),
+            user_id=r[0], name=r[1], email=r[2], course_ids=sorted(enrolled.get(r[0], {})),
+            visible_from=enrolled.get(r[0], {}),
             active_until=r[3], docs_todo=todo, docs_pending=pending, docs_expiring=expiring,
         ))
     return out
@@ -200,6 +215,24 @@ def add_student(
     if exists is None:
         db.add(Enrollment(user_id=user_id, course_id=course_id))
         db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/courses/{course_id}/students/{user_id}/visible-from", status_code=204)
+def set_visible_from(
+    course_id: int, user_id: int, data: VisibleFromIn,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Da che giorno lo studente vede le lezioni del corso."""
+    course = get_course(db, course_id)
+    require_course_staff(db, user, course)
+    enrollment = db.scalar(
+        select(Enrollment).where(Enrollment.course_id == course_id, Enrollment.user_id == user_id)
+    )
+    if enrollment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Studente non iscritto")
+    enrollment.visible_from = data.visible_from
+    db.commit()
     return Response(status_code=204)
 
 

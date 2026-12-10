@@ -46,6 +46,10 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - **Abbonamento**: dalla scheda dello studente l'insegnante imposta "abilitato fino al" (+1 mese,
   +3 mesi, +1 anno, una data o senza scadenza), per scuola. Le lezioni con data successiva
   restano visibili con un lucchetto ma non si aprono; quelle precedenti restano disponibili.
+- **Lezioni dall'iscrizione**: lo studente vede solo le lezioni con data dal giorno in cui è stato
+  iscritto al corso; quelle precedenti non compaiono. L'insegnante può cambiare la data per
+  ogni studente e corso (scheda dello studente → "dal gg/mm/aaaa", oppure scheda Studenti del
+  corso). Per chi era già iscritto vale la data in cui si era iscritto.
 - Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
   "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
   Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna

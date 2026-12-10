@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../api.dart';
 import '../models.dart';
 import '../session.dart';
+import '../widgets/doc_status.dart';
 import '../widgets/ui.dart';
 import 'students_screen.dart';
 import 'lesson_form_screen.dart';
@@ -189,7 +190,7 @@ class _CourseScreenState extends State<CourseScreen> {
         icon: Icons.ondemand_video,
         text: staff
             ? 'Nessuna lezione. Tocca "Nuova lezione" per caricare un video o aggiungere un link.'
-            : 'Il tuo insegnante non ha ancora pubblicato lezioni.',
+            : 'Non ci sono ancora lezioni dal giorno della tua iscrizione.',
       );
     }
     return ListView.separated(
@@ -299,7 +300,25 @@ class _CourseScreenState extends State<CourseScreen> {
           ListTile(
             leading: const Icon(Icons.person),
             title: Text(s.name),
-            subtitle: Text(s.email),
+            subtitle: Text(
+                '${s.email}\nVede le lezioni dal ${formatDate(s.visibleFrom)}'),
+            isThreeLine: true,
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                helpText: '${s.name} vede le lezioni dal',
+                initialDate: s.visibleFrom,
+                firstDate: DateTime(2000),
+                lastDate: DateTime(DateTime.now().year + 5),
+              );
+              if (picked == null) return;
+              try {
+                await _api.setVisibleFrom(c.id, s.userId, picked);
+                _load();
+              } catch (e) {
+                if (mounted) showError(context, e);
+              }
+            },
             trailing: IconButton(
               tooltip: 'Rimuovi dal corso',
               icon: const Icon(Icons.person_remove),

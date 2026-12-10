@@ -166,6 +166,9 @@ class Api {
       (await get('/schools/$schoolId/courses') as List)
           .map((j) => Course.fromJson(j))
           .toList();
+  Future<void> setVisibleFrom(int courseId, int userId, DateTime from) => put(
+      '/courses/$courseId/students/$userId/visible-from',
+      {'visible_from': apiDate(from)});
   Future<void> removeStudent(int courseId, int userId) =>
       delete('/courses/$courseId/students/$userId');
 

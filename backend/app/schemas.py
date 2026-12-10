@@ -133,6 +133,11 @@ class StudentOut(BaseModel):
     name: str
     email: str
     enrolled_at: datetime
+    visible_from: date
+
+
+class VisibleFromIn(BaseModel):
+    visible_from: date
 
 
 class SchoolStudentOut(BaseModel):
@@ -140,6 +145,8 @@ class SchoolStudentOut(BaseModel):
     name: str
     email: str
     course_ids: list[int]
+    # Per corso: da che giorno lo studente vede le lezioni.
+    visible_from: dict[int, date] = {}
     active_until: date | None = None
     # Documenti obbligatori mancanti, rifiutati o scaduti.
     docs_todo: int = 0

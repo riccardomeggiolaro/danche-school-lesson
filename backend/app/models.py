@@ -109,6 +109,9 @@ class Enrollment(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Lo studente vede solo le lezioni con data da questo giorno in poi.
+    # Di default il giorno dell'iscrizione; l'insegnante può cambiarlo.
+    visible_from: Mapped[date] = mapped_column(Date, default=date.today)
 
     user: Mapped[User] = relationship()
     course: Mapped[Course] = relationship(back_populates="enrollments")
