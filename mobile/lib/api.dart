@@ -1,0 +1,165 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+
+import 'models.dart';
+
+/// Indirizzo del backend: `flutter run --dart-define=API_URL=https://lezioni.tuodominio.it`
+const apiUrl =
+    String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000');
+
+class ApiException implements Exception {
+  final int status;
+  final String message;
+  ApiException(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
+class Api {
+  String? token;
+  void Function()? onUnauthorized;
+  final http.Client _http = http.Client();
+
+  Uri _uri(String path) => Uri.parse('$apiUrl/api$path');
+
+  Map<String, String> get _headers => {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+
+  Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final req = http.Request(method, _uri(path))..headers.addAll(_headers);
+    if (body != null) req.body = jsonEncode(body);
+    late http.Response res;
+    try {
+      res = await http.Response.fromStream(
+          await _http.send(req).timeout(const Duration(seconds: 20)));
+    } catch (_) {
+      throw ApiException(0, 'Server non raggiungibile');
+    }
+    final text = utf8.decode(res.bodyBytes);
+    final data = text.isEmpty ? null : jsonDecode(text);
+    if (res.statusCode >= 400) {
+      if (res.statusCode == 401 && token != null) onUnauthorized?.call();
+      throw ApiException(res.statusCode, _errorMessage(data));
+    }
+    return data;
+  }
+
+  String _errorMessage(dynamic data) {
+    final detail = data is Map ? data['detail'] : null;
+    if (detail is String) return detail;
+    if (detail is List && detail.isNotEmpty) {
+      final msg = detail.first['msg']?.toString() ?? 'Dati non validi';
+      return msg.replaceFirst('Value error, ', '');
+    }
+    return 'Errore imprevisto';
+  }
+
+  Future<dynamic> get(String p) => _send('GET', p);
+  Future<dynamic> post(String p, [Object? b]) => _send('POST', p, b ?? {});
+  Future<dynamic> patch(String p, Object b) => _send('PATCH', p, b);
+  Future<dynamic> put(String p, Object b) => _send('PUT', p, b);
+  Future<dynamic> delete(String p) => _send('DELETE', p);
+
+  // --- auth
+  Future<String> login(String email, String password) async => (await post(
+      '/auth/login', {'email': email, 'password': password}))['access_token'];
+
+  Future<String> register({
+    required String email,
+    required String password,
+    required String name,
+    String? inviteCode,
+    String? courseCode,
+  }) async =>
+      (await post('/auth/register', {
+        'email': email,
+        'password': password,
+        'name': name,
+        if (inviteCode != null && inviteCode.isNotEmpty)
+          'invite_code': inviteCode,
+        if (courseCode != null && courseCode.isNotEmpty)
+          'course_code': courseCode,
+      }))['access_token'];
+
+  Future<Me> me() async => Me.fromJson(await get('/me'));
+  Future<void> acceptInvite(String code) =>
+      post('/invites/accept', {'code': code});
+  Future<void> joinCourse(String code) => post('/courses/join', {'code': code});
+
+  // --- scuole
+  Future<List<School>> schools() async =>
+      (await get('/schools') as List).map((j) => School.fromJson(j)).toList();
+  Future<School> createSchool(String name) async =>
+      School.fromJson(await post('/schools', {'name': name}));
+  Future<List<Member>> members(int schoolId) async =>
+      (await get('/schools/$schoolId/members') as List)
+          .map((j) => Member.fromJson(j))
+          .toList();
+  Future<void> setRole(int schoolId, int userId, Role role) =>
+      put('/schools/$schoolId/members/$userId', {'role': role.name});
+  Future<void> removeMember(int schoolId, int userId) =>
+      delete('/schools/$schoolId/members/$userId');
+  Future<List<Invite>> invites(int schoolId) async =>
+      (await get('/schools/$schoolId/invites') as List)
+          .map((j) => Invite.fromJson(j))
+          .toList();
+  Future<Invite> createInvite(int schoolId, Role role, String note) async =>
+      Invite.fromJson(await post(
+          '/schools/$schoolId/invites', {'role': role.name, 'note': note}));
+  Future<void> revokeInvite(int id) => delete('/invites/$id');
+
+  // --- corsi
+  Future<List<Course>> myCourses() async => (await get('/me/courses') as List)
+      .map((j) => Course.fromJson(j))
+      .toList();
+  Future<Course> course(int id) async =>
+      Course.fromJson(await get('/courses/$id'));
+  Future<Course> createCourse(
+          int schoolId, String name, String description) async =>
+      Course.fromJson(await post('/schools/$schoolId/courses',
+          {'name': name, 'description': description}));
+  Future<Course> updateCourse(int id, String name, String description) async =>
+      Course.fromJson(await patch(
+          '/courses/$id', {'name': name, 'description': description}));
+  Future<void> deleteCourse(int id) => delete('/courses/$id');
+  Future<Course> regenerateCode(int id) async =>
+      Course.fromJson(await post('/courses/$id/regenerate-code'));
+  Future<List<Student>> students(int courseId) async =>
+      (await get('/courses/$courseId/students') as List)
+          .map((j) => Student.fromJson(j))
+          .toList();
+  Future<void> removeStudent(int courseId, int userId) =>
+      delete('/courses/$courseId/students/$userId');
+  Future<void> leaveCourse(int courseId) =>
+      delete('/courses/$courseId/enrollment');
+
+  // --- lezioni
+  Future<List<Lesson>> lessons(int courseId) async =>
+      (await get('/courses/$courseId/lessons') as List)
+          .map((j) => Lesson.fromJson(j))
+          .toList();
+
+  Map<String, dynamic> _lessonBody(
+          String title, String description, DateTime date, String videoUrl) =>
+      {
+        'title': title,
+        'description': description,
+        'lesson_date': DateFormat('yyyy-MM-dd').format(date),
+        'video_url': videoUrl,
+      };
+
+  Future<void> createLesson(int courseId, String title, String description,
+          DateTime date, String videoUrl) =>
+      post('/courses/$courseId/lessons',
+          _lessonBody(title, description, date, videoUrl));
+  Future<void> updateLesson(int id, String title, String description,
+          DateTime date, String videoUrl) =>
+      patch('/lessons/$id', _lessonBody(title, description, date, videoUrl));
+  Future<void> deleteLesson(int id) => delete('/lessons/$id');
+  Future<Playback> play(int lessonId) async =>
+      Playback.fromJson(await get('/lessons/$lessonId/play'));
+}

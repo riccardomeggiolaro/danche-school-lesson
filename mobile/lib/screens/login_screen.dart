@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../session.dart';
+import '../widgets/ui.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _name = TextEditingController();
+  final _code = TextEditingController();
+  bool _register = false;
+  bool _teacherInvite = false;
+  bool _busy = false;
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() => _busy = true);
+    final session = context.read<Session>();
+    try {
+      if (_register) {
+        final code = _code.text.trim();
+        await session.register(
+          email: _email.text.trim(),
+          password: _password.text,
+          name: _name.text.trim(),
+          inviteCode: _teacherInvite ? code : null,
+          courseCode: _teacherInvite ? null : code,
+        );
+      } else {
+        await session.login(_email.text.trim(), _password.text);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(Icons.play_lesson,
+                        size: 64, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(height: 8),
+                    Text('Lezioni',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(height: 24),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Accedi')),
+                        ButtonSegment(value: true, label: Text('Registrati')),
+                      ],
+                      selected: {_register},
+                      onSelectionChanged: (s) =>
+                          setState(() => _register = s.first),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_register)
+                      TextFormField(
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        decoration:
+                            const InputDecoration(labelText: 'Nome e cognome'),
+                        validator: (v) => (v ?? '').trim().isEmpty
+                            ? 'Inserisci il nome'
+                            : null,
+                      ),
+                    TextFormField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(labelText: 'Email'),
+                      validator: (v) =>
+                          (v ?? '').contains('@') ? null : 'Email non valida',
+                    ),
+                    TextFormField(
+                      controller: _password,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Password'),
+                      validator: (v) => _register && (v ?? '').length < 8
+                          ? 'Almeno 8 caratteri'
+                          : null,
+                    ),
+                    if (_register) ...[
+                      const SizedBox(height: 16),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Ho un invito da insegnante'),
+                        value: _teacherInvite,
+                        onChanged: (v) => setState(() => _teacherInvite = v),
+                      ),
+                      TextFormField(
+                        controller: _code,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: InputDecoration(
+                          labelText: _teacherInvite
+                              ? 'Codice invito'
+                              : 'Codice del corso (facoltativo)',
+                        ),
+                        validator: (v) =>
+                            _teacherInvite && (v ?? '').trim().isEmpty
+                                ? 'Inserisci il codice invito'
+                                : null,
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: _busy ? null : _submit,
+                      child: _busy
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : Text(_register ? 'Crea account' : 'Entra'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,139 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..deps import current_user
+from ..models import Course, Enrollment, Invite, Membership, Role, School, User
+from ..schemas import CodeIn, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
+from ..security import create_token, hash_password, normalize_code, verify_password
+
+router = APIRouter(tags=["auth"])
+
+
+def _find_invite(db: Session, code: str) -> Invite:
+    invite = db.scalar(select(Invite).where(Invite.code == normalize_code(code)))
+    if invite is None or invite.used_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice invito non valido")
+    expires = invite.expires_at
+    if expires.tzinfo is None:  # SQLite non conserva il fuso
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice invito scaduto")
+    return invite
+
+
+def _find_course(db: Session, code: str) -> Course:
+    course = db.scalar(select(Course).where(Course.enroll_code == normalize_code(code)))
+    if course is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice corso non valido")
+    return course
+
+
+def apply_invite(db: Session, user: User, invite: Invite) -> None:
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.user_id == user.id, Membership.school_id == invite.school_id
+        )
+    )
+    if membership is None:
+        db.add(Membership(user_id=user.id, school_id=invite.school_id, role=invite.role))
+    elif membership.role != Role.admin:
+        # Un invito promuove (studente -> insegnante -> admin), mai declassa.
+        membership.role = invite.role
+    invite.used_by_id = user.id
+    invite.used_at = datetime.now(timezone.utc)
+
+
+def enroll(db: Session, user: User, course: Course) -> None:
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.user_id == user.id, Membership.school_id == course.school_id
+        )
+    )
+    if membership is None:
+        db.add(Membership(user_id=user.id, school_id=course.school_id, role=Role.student))
+    elif membership.role != Role.student:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Sei già admin o insegnante di questa scuola"
+        )
+    already = db.scalar(
+        select(Enrollment.id).where(
+            Enrollment.user_id == user.id, Enrollment.course_id == course.id
+        )
+    )
+    if already is None:
+        db.add(Enrollment(user_id=user.id, course_id=course.id))
+
+
+@router.post("/auth/register", response_model=TokenOut, status_code=201)
+def register(data: RegisterIn, db: Session = Depends(get_db)):
+    email = data.email.lower()
+    if db.scalar(select(User.id).where(func.lower(User.email) == email)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
+    invite = _find_invite(db, data.invite_code) if data.invite_code else None
+    course = _find_course(db, data.course_code) if data.course_code else None
+
+    user = User(email=email, name=data.name.strip(), password_hash=hash_password(data.password))
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
+    if invite:
+        apply_invite(db, user, invite)
+        db.flush()
+    if course:
+        enroll(db, user, course)
+    db.commit()
+    return TokenOut(access_token=create_token(user.id))
+
+
+@router.post("/auth/login", response_model=TokenOut)
+def login(data: LoginIn, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(func.lower(User.email) == data.email.lower()))
+    if user is None or not verify_password(data.password, user.password_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o password errate")
+    return TokenOut(access_token=create_token(user.id))
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(Membership.school_id, School.name, Membership.role)
+        .join(School, School.id == Membership.school_id)
+        .where(Membership.user_id == user.id)
+        .order_by(School.name)
+    ).all()
+    return MeOut(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        is_superadmin=user.is_superadmin,
+        memberships=[MembershipOut(school_id=r[0], school_name=r[1], role=r[2]) for r in rows],
+    )
+
+
+@router.post("/invites/accept", response_model=MembershipOut)
+def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    invite = _find_invite(db, data.code)
+    apply_invite(db, user, invite)
+    db.commit()
+    role = db.scalar(
+        select(Membership.role).where(
+            Membership.user_id == user.id, Membership.school_id == invite.school_id
+        )
+    )
+    return MembershipOut(school_id=invite.school_id, school_name=invite.school.name, role=role)
+
+
+@router.post("/courses/join", status_code=201)
+def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    course = _find_course(db, data.code)
+    enroll(db, user, course)
+    db.commit()
+    return {"course_id": course.id}

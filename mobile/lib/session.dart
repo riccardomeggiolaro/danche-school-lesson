@@ -1,0 +1,66 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'api.dart';
+import 'models.dart';
+
+class Session extends ChangeNotifier {
+  final Api api = Api();
+  final _storage = const FlutterSecureStorage();
+  Me? me;
+  bool ready = false;
+
+  Session() {
+    api.onUnauthorized = logout;
+  }
+
+  bool get loggedIn => me != null;
+
+  Future<void> restore() async {
+    api.token = await _storage.read(key: 'token');
+    if (api.token != null) {
+      try {
+        me = await api.me();
+      } on ApiException catch (e) {
+        if (e.status == 401) await logout();
+      }
+    }
+    ready = true;
+    notifyListeners();
+  }
+
+  Future<void> _useToken(String token) async {
+    api.token = token;
+    await _storage.write(key: 'token', value: token);
+    await refresh();
+  }
+
+  Future<void> login(String email, String password) async =>
+      _useToken(await api.login(email, password));
+
+  Future<void> register({
+    required String email,
+    required String password,
+    required String name,
+    String? inviteCode,
+    String? courseCode,
+  }) async =>
+      _useToken(await api.register(
+          email: email,
+          password: password,
+          name: name,
+          inviteCode: inviteCode,
+          courseCode: courseCode));
+
+  Future<void> refresh() async {
+    me = await api.me();
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    api.token = null;
+    me = null;
+    await _storage.delete(key: 'token');
+    notifyListeners();
+  }
+}
