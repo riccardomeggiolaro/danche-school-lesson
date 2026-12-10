@@ -151,3 +151,13 @@ def test_register_with_course_code(client, login, register):
     _, _, _, course = setup_school(client, login, register)
     student = register("s2@example.com", course_code=course["enroll_code"])
     assert len(client.get("/api/me/courses", headers=student).json()) == 1
+
+
+def test_owner_has_no_school_roles(client, login, register):
+    school, root, teacher, course = setup_school(client, login, register)
+    inv = client.post(f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    r = client.post("/api/invites/accept", json={"code": inv["code"]}, headers=root)
+    assert r.status_code == 400
+    r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=root)
+    assert r.status_code == 400
+    assert client.get("/api/me", headers=root).json()["memberships"] == []

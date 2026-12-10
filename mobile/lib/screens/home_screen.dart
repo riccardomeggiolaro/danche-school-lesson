@@ -242,34 +242,14 @@ class _CoursesTabState extends State<CoursesTab> {
 }
 
 /// Profilo: dati dell'account, ruoli, server ed esci.
+/// Gli inviti si usano in registrazione, i codici corso con "Iscriviti" nei Corsi.
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
-
-  Future<void> _acceptInvite(BuildContext context) async {
-    final session = context.read<Session>();
-    final code = await askText(context,
-        title: 'Invito da insegnante',
-        label: 'Codice invito',
-        code: true,
-        confirm: 'Usa invito');
-    if (code == null || code.isEmpty || !context.mounted) return;
-    try {
-      await session.api.acceptInvite(code);
-      await session.refresh();
-      session.coursesChanged();
-      if (context.mounted) showInfo(context, 'Invito accettato');
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final me = session.me!;
-    // Solo gli insegnanti possono entrare in altre scuole o corsi:
-    // il gestore vede già tutto, gli studenti usano "Iscriviti".
-    final canJoin = !me.isSuperadmin && me.staffOf.isNotEmpty;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Profilo')),
@@ -285,32 +265,15 @@ class ProfileTab extends StatelessWidget {
             leading: Icon(Icons.admin_panel_settings),
             title: Text('Gestore della piattaforma'),
           ),
-        for (final m in me.memberships)
-          ListTile(
-            leading: const Icon(Icons.school_outlined),
-            title: Text(m.schoolName),
-            subtitle: Text(roleLabel(m.role)),
-          ),
+        // Il gestore vede tutte le scuole: niente ruoli per singola scuola.
+        if (!me.isSuperadmin)
+          for (final m in me.memberships)
+            ListTile(
+              leading: const Icon(Icons.school_outlined),
+              title: Text(m.schoolName),
+              subtitle: Text(roleLabel(m.role)),
+            ),
         const Divider(),
-        if (canJoin) ...[
-          ListTile(
-            leading: const Icon(Icons.vpn_key_outlined),
-            title: const Text('Ho un invito da insegnante'),
-            subtitle: const Text('Per entrare in un\'altra scuola'),
-            onTap: () => _acceptInvite(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('Iscriviti a un corso'),
-            subtitle: const Text('Come studente, con il codice del corso'),
-            onTap: () async {
-              if (await joinCourseDialog(context)) {
-                await session.refresh();
-                session.coursesChanged();
-              }
-            },
-          ),
-        ],
         ListTile(
           leading: const Icon(Icons.dns_outlined),
           title: const Text('Server'),

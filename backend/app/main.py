@@ -2,12 +2,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, select, text
+from sqlalchemy import delete, inspect, select, text
 
 from . import models  # noqa: F401  (registra le tabelle)
 from .config import get_settings
 from .db import Base, SessionLocal, engine
-from .models import User
+from .models import Enrollment, Membership, User
 from .routers import auth, courses, lessons, schools
 from .security import hash_password
 
@@ -48,6 +48,10 @@ def bootstrap() -> None:
             ))
         elif not user.is_superadmin:
             user.is_superadmin = True
+        # Il gestore vede già tutto: niente ruoli o iscrizioni nelle singole scuole.
+        owners = select(User.id).where(User.is_superadmin.is_(True))
+        db.execute(delete(Membership).where(Membership.user_id.in_(owners)))
+        db.execute(delete(Enrollment).where(Enrollment.user_id.in_(owners)))
         db.commit()
 
 

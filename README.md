@@ -30,9 +30,12 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
   diventano insegnanti al primo avvio.
 - Menu in basso: **Corsi** e **Profilo** per tutti, **Scuole** solo per il gestore. Nei Corsi il
   gestore vede tutte le scuole, anche quelle senza corsi, con i loro corsi.
-- "Ho un invito da insegnante" nel Profilo compare solo agli insegnanti, per entrare in un'altra
-  scuola; uno studente che diventa insegnante lo promuove il gestore da **Scuole**. Gli studenti
-  non possono lasciare un corso da soli: li rimuove l'insegnante.
+- Il gestore non ha ruoli nelle singole scuole (non accetta inviti né si iscrive ai corsi): il
+  Profilo mostra solo "Gestore della piattaforma".
+- Il Profilo non ha inviti né iscrizioni: il codice invito si usa in registrazione, il codice
+  corso in registrazione o con **Iscriviti** (studenti). Per mettere un insegnante in un'altra
+  scuola, o promuovere uno studente, il gestore usa **Scuole**. Gli studenti non possono lasciare
+  un corso da soli: li rimuove l'insegnante.
 - Gli insegnanti di una scuola gestiscono (ed eliminano) tutti i corsi di quella scuola.
 - Eliminare una scuola chiede di riscriverne il nome: cancella corsi, lezioni e video caricati.
 

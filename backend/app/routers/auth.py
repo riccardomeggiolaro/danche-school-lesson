@@ -14,6 +14,14 @@ from ..security import create_token, hash_password, normalize_code, verify_passw
 router = APIRouter(tags=["auth"])
 
 
+def _not_owner(user: User) -> None:
+    """Il gestore vede già tutte le scuole: non entra come insegnante o studente."""
+    if user.is_superadmin:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Il gestore della piattaforma vede già tutte le scuole"
+        )
+
+
 def _find_invite(db: Session, code: str) -> Invite:
     invite = db.scalar(select(Invite).where(Invite.code == normalize_code(code)))
     if invite is None or invite.used_at is not None:
@@ -114,12 +122,16 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
         email=user.email,
         name=user.name,
         is_superadmin=user.is_superadmin,
-        memberships=[MembershipOut(school_id=r[0], school_name=r[1], role=r[2]) for r in rows],
+        # Il gestore non ha ruoli nelle singole scuole.
+        memberships=[] if user.is_superadmin else [
+            MembershipOut(school_id=r[0], school_name=r[1], role=r[2]) for r in rows
+        ],
     )
 
 
 @router.post("/invites/accept", response_model=MembershipOut)
 def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _not_owner(user)
     invite = _find_invite(db, data.code)
     apply_invite(db, user, invite)
     db.commit()
@@ -133,6 +145,7 @@ def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session 
 
 @router.post("/courses/join", status_code=201)
 def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _not_owner(user)
     course = _find_course(db, data.code)
     enroll(db, user, course)
     db.commit()
