@@ -273,3 +273,152 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
     );
   }
 }
+
+/// Dal corso: sceglie con le spunte gli studenti della scuola non ancora
+/// iscritti e li aggiunge tutti insieme. Restituisce true se ne ha aggiunti.
+class AddStudentsScreen extends StatefulWidget {
+  final Course course;
+  const AddStudentsScreen({super.key, required this.course});
+  @override
+  State<AddStudentsScreen> createState() => _AddStudentsScreenState();
+}
+
+class _AddStudentsScreenState extends State<AddStudentsScreen> {
+  List<SchoolStudent>? _candidates;
+  Object? _error;
+  final Set<int> _selected = {};
+  String _query = '';
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await context
+          .read<Session>()
+          .api
+          .schoolStudents(widget.course.schoolId);
+      if (!mounted) return;
+      setState(() => _candidates =
+          all.where((s) => !s.courseIds.contains(widget.course.id)).toList());
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  List<SchoolStudent> get _visible {
+    final q = _query.trim().toLowerCase();
+    return (_candidates ?? [])
+        .where((s) =>
+            q.isEmpty ||
+            s.name.toLowerCase().contains(q) ||
+            s.email.toLowerCase().contains(q))
+        .toList();
+  }
+
+  Future<void> _save() async {
+    final session = context.read<Session>();
+    setState(() => _saving = true);
+    var added = 0;
+    try {
+      for (final id in _selected) {
+        await session.api.addStudent(widget.course.id, id);
+        added++;
+      }
+      session.coursesChanged();
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showError(context, e);
+      if (added > 0) session.coursesChanged();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final candidates = _candidates;
+    final visible = _visible;
+    final allVisibleSelected = visible.isNotEmpty &&
+        visible.every((s) => _selected.contains(s.userId));
+    final n = _selected.length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Aggiungi a ${widget.course.name}'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(64),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Cerca per nome o email',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          ),
+        ),
+      ),
+      body: candidates == null
+          ? Center(
+              child: _error != null
+                  ? Text(_error.toString())
+                  : const CircularProgressIndicator())
+          : candidates.isEmpty
+              ? const EmptyState(
+                  icon: Icons.groups_outlined,
+                  text: 'Tutti gli studenti della scuola sono già iscritti.\n'
+                      'I nuovi studenti entrano con il codice del corso.')
+              : ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+                  if (visible.length > 1)
+                    CheckboxListTile(
+                      value: allVisibleSelected,
+                      title: const Text('Seleziona tutti'),
+                      onChanged: _saving
+                          ? null
+                          : (v) => setState(() {
+                                for (final s in visible) {
+                                  v == true
+                                      ? _selected.add(s.userId)
+                                      : _selected.remove(s.userId);
+                                }
+                              }),
+                    ),
+                  if (visible.isEmpty)
+                    const ListTile(title: Text('Nessuno studente trovato.')),
+                  for (final s in visible)
+                    CheckboxListTile(
+                      value: _selected.contains(s.userId),
+                      secondary: CircleAvatar(
+                          child: Text(
+                              s.name.isEmpty ? '?' : s.name[0].toUpperCase())),
+                      title: Text(s.name),
+                      subtitle: Text(s.email),
+                      onChanged: _saving
+                          ? null
+                          : (v) => setState(() => v == true
+                              ? _selected.add(s.userId)
+                              : _selected.remove(s.userId)),
+                    ),
+                ]),
+      floatingActionButton: n == 0
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.person_add),
+              label: Text('Aggiungi $n'),
+            ),
+    );
+  }
+}

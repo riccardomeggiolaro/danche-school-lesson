@@ -34,6 +34,10 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - **Studenti**: tutti gli studenti della scuola (per il gestore di tutte le scuole, divisi per
   scuola), con ricerca per nome o email. Toccando uno studente si vedono i corsi della scuola
   con una spunta: spuntare lo iscrive, togliere la spunta lo toglie dal corso.
+- Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
+  "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
+  Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna
+  l'insegnante.
 - Il gestore non ha ruoli nelle singole scuole (non accetta inviti né si iscrive ai corsi): il
   Profilo mostra solo "Gestore della piattaforma".
 - Il Profilo non ha inviti né iscrizioni: il codice invito si usa in registrazione, il codice

@@ -7,6 +7,7 @@ import '../api.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/ui.dart';
+import 'students_screen.dart';
 import 'lesson_form_screen.dart';
 import 'player_screen.dart';
 
@@ -153,11 +154,26 @@ class _CourseScreenState extends State<CourseScreen> {
             Tab(text: 'Studenti (${_students?.length ?? 0})'),
           ]),
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _editLesson(),
-          icon: const Icon(Icons.video_call),
-          label: const Text('Nuova lezione'),
-        ),
+        // Il pulsante cambia con la scheda: lezioni o studenti.
+        floatingActionButton: Builder(builder: (ctx) {
+          final tabs = DefaultTabController.of(ctx);
+          return AnimatedBuilder(
+            animation: tabs,
+            builder: (_, __) => tabs.index == 0
+                ? FloatingActionButton.extended(
+                    key: const ValueKey('lesson'),
+                    onPressed: () => _editLesson(),
+                    icon: const Icon(Icons.video_call),
+                    label: const Text('Nuova lezione'),
+                  )
+                : FloatingActionButton.extended(
+                    key: const ValueKey('students'),
+                    onPressed: () => _addStudents(c),
+                    icon: const Icon(Icons.group_add),
+                    label: const Text('Aggiungi studenti'),
+                  ),
+          );
+        }),
         body: TabBarView(children: [
           lessonsView,
           RefreshIndicator(onRefresh: _load, child: _studentList(c)),
@@ -210,6 +226,15 @@ class _CourseScreenState extends State<CourseScreen> {
     );
   }
 
+  Future<void> _addStudents(Course c) async {
+    final added = await Navigator.push<bool>(context,
+        MaterialPageRoute(builder: (_) => AddStudentsScreen(course: c)));
+    if (added == true) {
+      await _load();
+      if (mounted) showInfo(context, 'Studenti aggiunti al corso');
+    }
+  }
+
   Widget _studentList(Course c) {
     final students = _students ?? [];
     return ListView(
@@ -238,8 +263,11 @@ class _CourseScreenState extends State<CourseScreen> {
         if (students.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
-            child:
-                Text('Nessuno studente iscritto.', textAlign: TextAlign.center),
+            child: Text(
+                'Nessuno studente iscritto.\n'
+                'Condividi il codice qui sopra, oppure tocca "Aggiungi studenti" '
+                'per scegliere tra gli studenti della scuola.',
+                textAlign: TextAlign.center),
           ),
         for (final s in students)
           ListTile(
