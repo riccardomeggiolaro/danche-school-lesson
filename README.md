@@ -3,46 +3,120 @@
 App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuole.
 
 - Gli **insegnanti** aggiungono a un corso della loro scuola una lezione con titolo, data e il
-  **link al video**, che resta sul loro cloud: il server non ospita né trasmette i video.
-- Gli **studenti** si iscrivono al corso con un codice e guardano le lezioni in streaming dentro
-  l'app: nessun pulsante di download e il link non viene mai mostrato.
+  video: **caricano il file** (mp4, mov, m4v, webm) sul server oppure incollano un **link**
+  (YouTube, Vimeo, Google Drive, file diretto o qualsiasi pagina).
+- Gli **studenti** si iscrivono al corso con un codice e guardano le lezioni dentro l'app,
+  senza vedere il link.
 
 ```
- app Flutter ──HTTPS──▶ Caddy ──▶ API FastAPI ──▶ PostgreSQL
-      │                         (utenti, scuole, corsi, link)
-      └──── streaming diretto ────▶ cloud dell'insegnante (.mp4 / .m3u8)
+ app Flutter ──HTTPS──▶ Caddy ──▶ API FastAPI ──▶ PostgreSQL (utenti, scuole, corsi, lezioni)
+      │                              └──▶ volume media (video caricati, streaming con link a scadenza)
+      └──── link esterni ────▶ YouTube / Vimeo / Drive / altri siti
 ```
 
 ## Ruoli e accessi
 
 | Chi | Come entra | Cosa fa |
 |---|---|---|
-| Gestore piattaforma | account da `.env` (`SUPERADMIN_*`) | crea le scuole e l'invito per il loro admin |
-| Admin di scuola | codice invito (ruolo admin) | invita insegnanti/admin, gestisce membri e corsi |
+| Gestore piattaforma (admin) | account da `.env` (`SUPERADMIN_*`) | crea, rinomina ed elimina le scuole, invita gli insegnanti, gestisce membri e corsi di tutte le scuole |
 | Insegnante | codice invito (ruolo insegnante) | crea corsi, aggiunge/modifica lezioni, vede e rimuove gli iscritti |
 | Studente | codice del corso | vede solo i corsi a cui è iscritto |
 
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
 - Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
-- Una persona può essere insegnante in una scuola e studente in un'altra.
-- Admin e insegnanti di una scuola gestiscono le lezioni di tutti i corsi di quella scuola.
+- Una persona può far parte di **più scuole** (come studente, insegnante o tutti e due). In alto
+  c'è il **selettore della scuola**: Corsi, Studenti e Profilo mostrano solo la scuola scelta, e il
+  menu cambia in base al ruolo in quella scuola. Documenti, scadenze e abbonamento sono
+  **separati per scuola**: ognuna chiede i suoi documenti e li convalidano solo i suoi
+  insegnanti. Per comodità lo studente può usare **"Usa un file già caricato"** (per esempio lo
+  stesso certificato già dato a un'altra scuola): il file viene copiato e la nuova scuola lo
+  convalida per conto suo. Il gestore vede sempre tutte le scuole.
+- L'admin è solo il gestore della piattaforma (i proprietari dell'app): non si possono creare
+  admin di scuola né dall'app né con gli inviti. Gli admin di scuola di versioni precedenti
+  diventano insegnanti al primo avvio.
+- Menu in basso: **Corsi** e **Profilo** per tutti, **Studenti** per insegnanti e gestore,
+  **Scuole** solo per il gestore. Nei Corsi il gestore vede tutte le scuole, anche quelle senza
+  corsi, con i loro corsi.
+- **Studenti**: tutti gli studenti della scuola (per il gestore di tutte le scuole, divisi per
+  scuola), con ricerca per nome o email. Toccando uno studente si vedono i corsi della scuola
+  con una spunta: spuntare lo iscrive, togliere la spunta lo toglie dal corso.
+  In fondo alla scheda, **Togli dalla scuola** (insegnanti e gestore, con conferma): lo studente
+  esce da tutti i corsi della scuola e vengono cancellati abbonamento e documenti caricati per
+  quella scuola. L'account resta (e le altre scuole non cambiano). Gli insegnanti possono
+  togliere solo studenti; gli insegnanti li toglie il gestore.
+- **Documenti**: il gestore sceglie, per ogni scuola, quali documenti chiedere (scheda della
+  scuola → "Documenti richiesti"; ogni nuova scuola parte con il certificato medico,
+  obbligatorio e con scadenza). Lo studente li carica dal **Profilo** (foto o PDF, max 20 MB):
+  ❗ da caricare → ⚠️ in attesa di convalida → ✅ valido fino al giorno indicato; possono anche
+  essere rifiutati (con motivo) o scaduti, e allora vanno ricaricati. Insegnanti e gestore li
+  convalidano dalla scheda dello studente (sezione **Studenti**), inserendo la data di scadenza.
+  I documenti mancanti non bloccano le lezioni: c'è solo l'avviso (pallino sul Profilo). I file
+  stanno in `MEDIA_DIR/documents` e si aprono solo con un link a scadenza, per lo studente
+  stesso, gli insegnanti della scuola e il gestore.
+- **Controllo automatico dei documenti** (facoltativo, con `ANTHROPIC_API_KEY` in `.env`): appena
+  lo studente carica un documento, Claude (modello `claude-opus-5-5`) lo legge e:
+  - se è il documento giusto, leggibile, intestato allo studente e non scaduto lo **convalida**
+    con la data di scadenza (per il certificato medico sportivo senza scadenza scritta: 12 mesi
+    dal rilascio, segnalato nella nota);
+  - se è scaduto, illeggibile o non è il documento richiesto lo **rifiuta** con il motivo;
+  - se ha dubbi (nome diverso, scadenza non trovata, servizio non raggiungibile) lo lascia
+    **in attesa** con una nota per l'insegnante, che decide a mano.
+
+  Insegnanti e gestore possono sempre riconvalidare o rifiutare. I file vengono inviati ad
+  Anthropic solo per la lettura: va indicato nell'informativa privacy della scuola. Costo
+  indicativo: pochi centesimi di dollaro per documento.
+- **Abbonamento**: dalla scheda dello studente l'insegnante imposta "abilitato fino al" (+1 mese,
+  +3 mesi, +1 anno, una data o senza scadenza), per scuola. Le lezioni con data successiva
+  restano visibili con un lucchetto ma non si aprono; quelle precedenti restano disponibili.
+- **Lezioni dall'iscrizione**: lo studente vede solo le lezioni con data dal giorno in cui è stato
+  iscritto al corso; quelle precedenti non compaiono. L'insegnante può cambiare la data per
+  ogni studente e corso (scheda dello studente → "dal gg/mm/aaaa", oppure scheda Studenti del
+  corso). Per chi era già iscritto vale la data in cui si era iscritto.
+- **Nuovo studente** (sezione **Studenti**, insegnanti e gestore): nome, email, corsi, da quando
+  vede le lezioni e abbonamento. Allo studente arriva un'email con un link e un codice: aprendo
+  il link trova la registrazione già compilata e sceglie solo la password (il codice vale
+  `INVITE_VALID_DAYS` giorni e solo con quell'email). Finché non si registra compare in
+  "In attesa di registrazione", da dove si può reinviare l'email, copiare il codice, mandarlo
+  su WhatsApp o annullare. Se l'email ha già un account non si registra di nuovo: nell'app
+  trova "La scuola X ti ha invitato" con **Accetta** / **Rifiuta** (e il link dell'email lo porta
+  all'accesso). Se è già studente di quella scuola viene solo aggiunto ai nuovi corsi.
+  Senza email configurata l'invito si crea lo stesso e il codice si condivide a mano.
+- Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
+  "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
+  Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna
+  l'insegnante.
+- Il gestore non ha ruoli nelle singole scuole (non accetta inviti né si iscrive ai corsi): il
+  Profilo mostra solo "Gestore della piattaforma".
+- Il Profilo non ha inviti né iscrizioni: il codice invito si usa in registrazione, il codice
+  corso in registrazione o con **Iscriviti** (studenti). Per mettere un insegnante in un'altra
+  scuola, o promuovere uno studente, il gestore usa **Scuole**. Gli studenti non possono lasciare
+  un corso da soli: li rimuove l'insegnante.
+- Gli insegnanti di una scuola gestiscono (ed eliminano) tutti i corsi di quella scuola.
+- Eliminare una scuola chiede di riscriverne il nome: cancella corsi, lezioni e video caricati.
 
 ## I video
 
-L'insegnante incolla un link **https diretto** a:
+Nel form della lezione l'insegnante sceglie tra:
 
-- un file `.mp4` / `.m4v`, oppure
-- una playlist HLS `.m3u8` (consigliata per video lunghi: qualità adattiva).
+- **Carica file**: il video (`.mp4`, `.mov`, `.m4v`, `.webm`) va sul server, nel volume `media`.
+  Lo streaming parte dal server con un link valido qualche ora e solo per chi può vedere il
+  corso; il player dell'app non offre download. Limite di dimensione: `MAX_UPLOAD_MB`
+  (default 4096). Eliminando la lezione, il corso o la scuola il file viene cancellato.
+  Spazio disco e banda sono a carico del server: un'ora di video in 1080p pesa 1–3 GB.
+- **Link** (`https`), riconosciuto in automatico:
 
-Va bene qualunque spazio che dia un link diretto al file, ad esempio un bucket S3 / Cloudflare R2 /
-Backblaze B2, Bunny Storage, un NAS esposto in https, Dropbox (link condiviso con `?raw=1` al posto
-di `?dl=0`). **Google Drive e OneDrive di solito non danno un link diretto al file**, quindi l'app
-non li accetta: il link di condivisione apre una pagina web, non il video.
+| Link | Riproduzione nell'app |
+|---|---|
+| file diretto `.mp4` / `.webm` / `.mov`, playlist `.m3u8` | player nativo |
+| YouTube (anche "non in elenco") | player YouTube |
+| Vimeo (anche link privati con hash) | player Vimeo |
+| Google Drive (condiviso "chiunque abbia il link") | anteprima di Drive |
+| qualsiasi altra pagina (OneDrive, Dropbox, …) | pagina aperta dentro l'app |
 
-Il blocco del download è "di comodità": l'app non mostra il link né offre il download, e il server
-dà il link solo a chi è iscritto al corso, ma chi intercetta il traffico del telefono può comunque
-ricavarlo. Per una protezione vera servono link firmati a scadenza (es. Bunny Stream, Cloudflare
-Stream), che si possono aggiungere in seguito.
+Con i link il blocco del download dipende dal servizio: Drive, per esempio, mostra il proprio
+pulsante di download se l'insegnante non lo disattiva nelle impostazioni di condivisione. Per le
+pagine generiche e per Drive l'app offre anche "Apri fuori dall'app", nel caso il sito non si
+lasci incorporare.
 
 ## Prova in rete locale (PC Linux + telefono Android)
 
@@ -66,7 +140,7 @@ Altri comandi: `./prova.sh ferma`, `./prova.sh reset` (cancella i dati di prova)
 `./prova.sh log`, `./prova.sh stato`. Porta diversa: `PORTA=9000 ./prova.sh`.
 
 Se il telefono non si collega, lo script segnala se il firewall blocca la porta
-(es. `sudo ufw allow 8000/tcp`). Per un video di prova serve un link https diretto a un `.mp4`.
+(es. `sudo ufw allow 8000/tcp`).
 
 L'APK di prova si compila con:
 
@@ -95,16 +169,30 @@ Caddy ottiene da solo il certificato HTTPS. Su `https://<DOMAIN>` c'è la versio
 (comoda per gli insegnanti dal PC), le API sono su `https://<DOMAIN>/api` e la documentazione
 interattiva su `https://<DOMAIN>/docs`.
 
+### Email degli inviti (Gmail)
+
+Nella prova in rete locale basta `./prova.sh email`: chiede indirizzo Gmail, password per le app
+(non si vede mentre la scrivi) e nome del mittente, li salva in `.env` (leggibile solo da te) e
+riavvia l'API. Poi `./prova.sh prova-email` manda un'email di prova. Sul server vero:
+
+1. Sull'account Google che spedisce le email attiva la **Verifica in due passaggi**.
+2. Account Google → Sicurezza → **Password per le app**: creane una (16 lettere).
+3. In `.env` metti `SMTP_USER=indirizzo@gmail.com`, `SMTP_PASSWORD=` la password per le app
+   (non la password normale) e `PUBLIC_URL=https://<DOMAIN>`, poi `docker compose up -d`.
+
+Gmail spedisce fino a circa 500 email al giorno; i messaggi possono finire nello spam,
+per questo l'app mostra sempre anche il codice da condividere.
+
 ### Primo utilizzo
 
 1. Nell'app accedi con `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`.
-2. Menu → **Gestione scuole** → **Nuova scuola**, apri la scuola → **Invita insegnante** → ruolo
-   **Admin**: dai il codice al responsabile della scuola.
-3. L'admin si registra con "Ho un invito da insegnante" e da **Gestisci &lt;scuola&gt;** invita gli
-   insegnanti.
-4. L'insegnante crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
+2. Sezione **Scuole** (menu in basso) → **Nuova scuola**, apri la scuola → **Invita insegnante**:
+   dai il codice all'insegnante (dai tre puntini della scuola puoi rinominarla o eliminarla).
+3. L'insegnante si registra con il codice invito.
+4. L'insegnante (o il gestore) crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
    di iscrizione; poi aggiunge le lezioni con **Nuova lezione**.
-5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**).
+5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**), oppure
+   l'insegnante li registra da **Studenti** → **Nuovo studente** e arriva loro l'email.
 
 ## App mobile
 
@@ -166,6 +254,12 @@ cambierà conviene introdurre Alembic per le migrazioni.
 
 ## Limiti di questa prima versione
 
-- Nessun recupero password via email (l'admin può rimuovere e reinvitare).
+- Il certificato medico è un dato sanitario (GDPR, art. 9): prima dell'uso reale serve
+  un'informativa privacy per gli studenti e una regola su quanto tenere i documenti scaduti.
+  L'app non cancella ancora da sola i documenti vecchi.
+
+- I video caricati non vengono ricompressi: conviene caricarli già in mp4 (H.264) a una
+  risoluzione ragionevole.
+- Nessun recupero password via email (il gestore può rimuovere e reinvitare).
 - Nessun limite ai tentativi di login.
 - Nessuna notifica push per le nuove lezioni.

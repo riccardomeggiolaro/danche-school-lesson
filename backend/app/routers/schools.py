@@ -7,7 +7,21 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..deps import current_user, require_school_role, require_superadmin
-from ..models import Course, Enrollment, Invite, Membership, Role, School, User
+from ..media import delete_documents, delete_videos
+from ..models import (
+    STAFF_ROLES,
+    Course,
+    DocumentType,
+    Enrollment,
+    Invite,
+    Lesson,
+    Membership,
+    Role,
+    School,
+    StudentDocument,
+    User,
+    default_document_type,
+)
 from ..schemas import InviteIn, InviteOut, MemberOut, RoleIn, SchoolIn, SchoolOut
 from ..security import random_code
 
@@ -35,6 +49,8 @@ def create_school(
 ):
     school = School(name=data.name.strip())
     db.add(school)
+    db.flush()
+    db.add(default_document_type(school.id))
     db.commit()
     return school
 
@@ -42,10 +58,9 @@ def create_school(
 @router.patch("/schools/{school_id}", response_model=SchoolOut)
 def rename_school(
     school_id: int, data: SchoolIn,
-    user: User = Depends(current_user), db: Session = Depends(get_db),
+    _: User = Depends(require_superadmin), db: Session = Depends(get_db),
 ):
     school = _school(db, school_id)
-    require_school_role(db, user, school_id, Role.admin)
     school.name = data.name.strip()
     db.commit()
     return school
@@ -55,8 +70,19 @@ def rename_school(
 def delete_school(
     school_id: int, _: User = Depends(require_superadmin), db: Session = Depends(get_db)
 ):
-    db.delete(_school(db, school_id))
+    school = _school(db, school_id)
+    files = db.scalars(
+        select(Lesson.video_file).join(Course).where(Course.school_id == school.id)
+    ).all()
+    doc_files = db.scalars(
+        select(StudentDocument.file)
+        .join(DocumentType)
+        .where(DocumentType.school_id == school.id)
+    ).all()
+    db.delete(school)
     db.commit()
+    delete_videos(files)
+    delete_documents(doc_files)
     return Response(status_code=204)
 
 
@@ -84,16 +110,6 @@ def _membership(db: Session, school_id: int, user_id: int) -> Membership:
     return m
 
 
-def _ensure_other_admin(db: Session, school_id: int, user_id: int) -> None:
-    admins = db.scalars(
-        select(Membership.user_id).where(
-            Membership.school_id == school_id, Membership.role == Role.admin
-        )
-    ).all()
-    if admins == [user_id]:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La scuola deve avere almeno un admin")
-
-
 @router.put("/schools/{school_id}/members/{user_id}", response_model=MemberOut)
 def change_role(
     school_id: int, user_id: int, data: RoleIn,
@@ -101,8 +117,6 @@ def change_role(
 ):
     require_school_role(db, user, school_id, Role.admin)
     m = _membership(db, school_id, user_id)
-    if m.role == Role.admin and data.role != Role.admin:
-        _ensure_other_admin(db, school_id, user_id)
     m.role = data.role
     db.commit()
     return MemberOut(user_id=m.user.id, name=m.user.name, email=m.user.email, role=m.role)
@@ -113,10 +127,21 @@ def remove_member(
     school_id: int, user_id: int,
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ):
-    require_school_role(db, user, school_id, Role.admin)
+    """Toglie una persona dalla scuola: corsi, abbonamento e documenti di quella
+    scuola. Gli insegnanti possono togliere solo gli studenti."""
+    role = require_school_role(db, user, school_id, *STAFF_ROLES)
     m = _membership(db, school_id, user_id)
-    if m.role == Role.admin:
-        _ensure_other_admin(db, school_id, user_id)
+    if role != Role.admin and m.role != Role.student:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Gli insegnanti possono togliere solo gli studenti"
+        )
+    # Documenti chiesti da questa scuola (dati sanitari: non servono più).
+    type_ids = select(DocumentType.id).where(DocumentType.school_id == school_id)
+    docs = list(db.scalars(select(StudentDocument).where(
+        StudentDocument.user_id == user_id, StudentDocument.doc_type_id.in_(type_ids))))
+    files = [d.file for d in docs]
+    for d in docs:
+        db.delete(d)
     course_ids = select(Course.id).where(Course.school_id == school_id)
     db.execute(
         delete(Enrollment).where(
@@ -125,6 +150,7 @@ def remove_member(
     )
     db.delete(m)
     db.commit()
+    delete_documents(files)
     return Response(status_code=204)
 
 

@@ -1,8 +1,10 @@
 import os
+import shutil
 
 os.environ["DATABASE_URL"] = "sqlite:///./test.db"
 os.environ["SUPERADMIN_EMAIL"] = "root@example.com"
 os.environ["SUPERADMIN_PASSWORD"] = "rootpassword"
+os.environ["MEDIA_DIR"] = "./test-media"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -17,6 +19,7 @@ def client():
     with TestClient(app) as c:
         yield c
     Base.metadata.drop_all(engine)
+    shutil.rmtree("./test-media", ignore_errors=True)
 
 
 def auth(token: str) -> dict:

@@ -10,8 +10,17 @@ from ..deps import current_user
 from ..models import Course, Enrollment, Invite, Membership, Role, School, User
 from ..schemas import CodeIn, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
 from ..security import create_token, hash_password, normalize_code, verify_password
+from .student_invites import find_student_invite, use_student_invite
 
 router = APIRouter(tags=["auth"])
+
+
+def _not_owner(user: User) -> None:
+    """Il gestore vede già tutte le scuole: non entra come insegnante o studente."""
+    if user.is_superadmin:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Il gestore della piattaforma vede già tutte le scuole"
+        )
 
 
 def _find_invite(db: Session, code: str) -> Invite:
@@ -75,7 +84,17 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
     invite = _find_invite(db, data.invite_code) if data.invite_code else None
-    course = _find_course(db, data.course_code) if data.course_code else None
+    course = student_invite = None
+    if data.course_code:
+        # Il campo accetta il codice del corso o l'invito personale dell'insegnante.
+        student_invite = find_student_invite(db, data.course_code)
+        if student_invite is None:
+            course = _find_course(db, data.course_code)
+        elif student_invite.email.lower() != email:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Questo invito è per {student_invite.email}: registrati con quell'indirizzo",
+            )
 
     user = User(email=email, name=data.name.strip(), password_hash=hash_password(data.password))
     db.add(user)
@@ -89,6 +108,8 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         db.flush()
     if course:
         enroll(db, user, course)
+    if student_invite:
+        use_student_invite(db, user, student_invite)
     db.commit()
     return TokenOut(access_token=create_token(user.id))
 
@@ -104,7 +125,7 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
 @router.get("/me", response_model=MeOut)
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.execute(
-        select(Membership.school_id, School.name, Membership.role)
+        select(Membership.school_id, School.name, Membership.role, Membership.active_until)
         .join(School, School.id == Membership.school_id)
         .where(Membership.user_id == user.id)
         .order_by(School.name)
@@ -114,12 +135,20 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
         email=user.email,
         name=user.name,
         is_superadmin=user.is_superadmin,
-        memberships=[MembershipOut(school_id=r[0], school_name=r[1], role=r[2]) for r in rows],
+        # Il gestore non ha ruoli nelle singole scuole.
+        memberships=[] if user.is_superadmin else [
+            MembershipOut(
+                school_id=r[0], school_name=r[1], role=r[2],
+                active_until=r[3] if r[2] == Role.student else None,
+            )
+            for r in rows
+        ],
     )
 
 
 @router.post("/invites/accept", response_model=MembershipOut)
 def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _not_owner(user)
     invite = _find_invite(db, data.code)
     apply_invite(db, user, invite)
     db.commit()
@@ -133,6 +162,13 @@ def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session 
 
 @router.post("/courses/join", status_code=201)
 def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _not_owner(user)
+    student_invite = find_student_invite(db, data.code)
+    if student_invite is not None:
+        course_ids = student_invite.course_id_list
+        use_student_invite(db, user, student_invite)
+        db.commit()
+        return {"course_id": course_ids[0] if course_ids else None}
     course = _find_course(db, data.code)
     enroll(db, user, course)
     db.commit()

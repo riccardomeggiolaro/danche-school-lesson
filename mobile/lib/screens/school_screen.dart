@@ -8,7 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets/ui.dart';
 
-/// Gestione della scuola per gli admin: membri e inviti per gli insegnanti.
+/// Gestione di una scuola per il gestore: membri e inviti per gli insegnanti.
 class SchoolScreen extends StatefulWidget {
   final Membership membership;
   const SchoolScreen({super.key, required this.membership});
@@ -19,6 +19,7 @@ class SchoolScreen extends StatefulWidget {
 class _SchoolScreenState extends State<SchoolScreen> {
   List<Member>? _members;
   List<Invite>? _invites;
+  List<DocumentType> _docTypes = [];
 
   Api get _api => context.read<Session>().api;
   int get _schoolId => widget.membership.schoolId;
@@ -33,10 +34,12 @@ class _SchoolScreenState extends State<SchoolScreen> {
     try {
       final members = await _api.members(_schoolId);
       final invites = await _api.invites(_schoolId);
+      final docTypes = await _api.documentTypes(_schoolId);
       if (!mounted) return;
       setState(() {
         _members = members;
         _invites = invites;
+        _docTypes = docTypes;
       });
     } catch (e) {
       if (mounted) showError(context, e);
@@ -52,14 +55,34 @@ class _SchoolScreenState extends State<SchoolScreen> {
     }
   }
 
-  Future<void> _newInvite() async {
-    final result = await showDialog<(Role, String)>(
+  /// Crea ([type] null) o modifica un documento richiesto agli studenti.
+  Future<void> _editDocType([DocumentType? type]) async {
+    final result = await showDialog<(String, bool, bool)>(
       context: context,
-      builder: (ctx) => _InviteDialog(),
+      builder: (_) => _DocTypeDialog(type: type),
     );
     if (result == null) return;
+    final (name, required, hasExpiry) = result;
+    await _run(() => type == null
+        ? _api.createDocumentType(_schoolId, name, required, hasExpiry)
+        : _api.updateDocumentType(type.id, name, required, hasExpiry));
+  }
+
+  Future<void> _deleteDocType(DocumentType type) async {
+    if (await confirmDialog(context, 'Eliminare "${type.name}"?',
+        'Non verrà più chiesto agli studenti e i file già caricati verranno eliminati.')) {
+      await _run(() => _api.deleteDocumentType(type.id));
+    }
+  }
+
+  Future<void> _newInvite() async {
+    final note = await askText(context,
+        title: 'Invita un insegnante',
+        label: 'Per chi è? (promemoria, facoltativo)',
+        confirm: 'Crea codice');
+    if (note == null) return;
     await _run(() async {
-      final inv = await _api.createInvite(_schoolId, result.$1, result.$2);
+      final inv = await _api.createInvite(_schoolId, note);
       if (mounted) _showCode(inv);
     });
   }
@@ -76,8 +99,7 @@ class _SchoolScreenState extends State<SchoolScreen> {
           const SizedBox(height: 12),
           Text(
               'Monouso, valido fino al ${DateFormat('d/M/y').format(inv.expiresAt)}.\n'
-              'Va inserito in "Registrati → Ho un invito da insegnante", '
-              'oppure dal menu se ha già un account.'),
+              'Va inserito in "Registrati → Ho un invito da insegnante".'),
         ]),
         actions: [
           TextButton(
@@ -111,6 +133,35 @@ class _SchoolScreenState extends State<SchoolScreen> {
               child: ListView(
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
+                    ListTile(
+                      title: const Text('Documenti richiesti agli studenti'),
+                      trailing: TextButton.icon(
+                        icon: const Icon(Icons.add),
+                        label: const Text('Aggiungi'),
+                        onPressed: () => _editDocType(),
+                      ),
+                    ),
+                    if (_docTypes.isEmpty)
+                      const ListTile(
+                        leading: Icon(Icons.description_outlined),
+                        title: Text('Nessun documento richiesto'),
+                      ),
+                    for (final t in _docTypes)
+                      ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(t.name),
+                        subtitle: Text([
+                          t.required ? 'Obbligatorio' : 'Facoltativo',
+                          t.hasExpiry ? 'con scadenza' : 'senza scadenza',
+                        ].join(' · ')),
+                        onTap: () => _editDocType(t),
+                        trailing: IconButton(
+                          tooltip: 'Elimina',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteDocType(t),
+                        ),
+                      ),
+                    const Divider(),
                     if (pending.isNotEmpty) ...[
                       const ListTile(title: Text('Inviti in attesa')),
                       for (final i in pending)
@@ -158,7 +209,7 @@ class _SchoolScreenState extends State<SchoolScreen> {
                             }
                           },
                           itemBuilder: (_) => [
-                            for (final r in Role.values)
+                            for (final r in [Role.teacher, Role.student])
                               if (r != m.role)
                                 PopupMenuItem(
                                     value: r.name,
@@ -176,31 +227,51 @@ class _SchoolScreenState extends State<SchoolScreen> {
   }
 }
 
-class _InviteDialog extends StatefulWidget {
+class _DocTypeDialog extends StatefulWidget {
+  final DocumentType? type;
+  const _DocTypeDialog({this.type});
   @override
-  State<_InviteDialog> createState() => _InviteDialogState();
+  State<_DocTypeDialog> createState() => _DocTypeDialogState();
 }
 
-class _InviteDialogState extends State<_InviteDialog> {
-  Role _role = Role.teacher;
-  final _note = TextEditingController();
+class _DocTypeDialogState extends State<_DocTypeDialog> {
+  late final _name = TextEditingController(text: widget.type?.name ?? '');
+  late bool _required = widget.type?.required ?? true;
+  late bool _hasExpiry = widget.type?.hasExpiry ?? true;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Nuovo invito'),
+        title: Text(
+            widget.type == null ? 'Nuovo documento' : 'Modifica documento'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          SegmentedButton<Role>(
-            segments: const [
-              ButtonSegment(value: Role.teacher, label: Text('Insegnante')),
-              ButtonSegment(value: Role.admin, label: Text('Admin')),
-            ],
-            selected: {_role},
-            onSelectionChanged: (s) => setState(() => _role = s.first),
-          ),
           TextField(
-            controller: _note,
-            decoration:
-                const InputDecoration(labelText: 'Per chi è? (promemoria)'),
+            controller: _name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+                labelText: 'Nome', hintText: 'Es. Certificato medico'),
+            onChanged: (_) => setState(() {}),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Obbligatorio'),
+            subtitle:
+                const Text('Se manca, lo studente vede il punto esclamativo'),
+            value: _required,
+            onChanged: (v) => setState(() => _required = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ha una scadenza'),
+            subtitle: const Text('Chi convalida inserisce la data di scadenza'),
+            value: _hasExpiry,
+            onChanged: (v) => setState(() => _hasExpiry = v),
           ),
         ]),
         actions: [
@@ -208,8 +279,11 @@ class _InviteDialogState extends State<_InviteDialog> {
               onPressed: () => Navigator.pop(context),
               child: const Text('Annulla')),
           FilledButton(
-            onPressed: () => Navigator.pop(context, (_role, _note.text.trim())),
-            child: const Text('Crea codice'),
+            onPressed: _name.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(
+                    context, (_name.text.trim(), _required, _hasExpiry)),
+            child: const Text('Salva'),
           ),
         ],
       );

@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'storage.dart';
 
 class Session extends ChangeNotifier {
   final Api api = Api();
-  final _storage = const FlutterSecureStorage();
+  final _storage = KeyValueStore();
   Me? me;
   bool ready = false;
 
@@ -15,6 +15,73 @@ class Session extends ChangeNotifier {
   }
 
   bool get loggedIn => me != null;
+
+  /// Cresce quando l'elenco dei corsi va ricaricato (es. iscrizione dal Profilo).
+  int coursesVersion = 0;
+  void coursesChanged() {
+    coursesVersion++;
+    notifyListeners();
+  }
+
+  /// Documenti e abbonamento dello studente, per scuola (vuoto per lo staff).
+  List<SchoolDocs> myDocs = [];
+
+  /// Documenti obbligatori da caricare o ricaricare nella scuola scelta.
+  int get docsToDo => docsToDoIn(currentSchool?.schoolId);
+
+  int docsToDoIn(int? schoolId) => myDocs
+      .where((s) => s.schoolId == schoolId)
+      .expand((s) => s.slots)
+      .where((d) => d.needsAction)
+      .length;
+
+  /// Documenti e abbonamento della scuola scelta (null se non è studente lì).
+  SchoolDocs? get currentDocs =>
+      myDocs.where((s) => s.schoolId == currentSchool?.schoolId).firstOrNull;
+
+  /// Inviti di altre scuole da accettare (per chi ha già un account).
+  List<MyStudentInvite> invites = [];
+
+  // --- scuola scelta -------------------------------------------------------
+  // Studenti e insegnanti in più scuole vedono una scuola alla volta; il
+  // gestore vede sempre tutto.
+
+  int? _schoolId;
+
+  /// Le scuole dell'utente, in ordine alfabetico.
+  List<Membership> get schools {
+    final list = [...?me?.memberships]..sort((a, b) =>
+        a.schoolName.toLowerCase().compareTo(b.schoolName.toLowerCase()));
+    return list;
+  }
+
+  /// La scuola che l'utente sta guardando (null per il gestore o senza scuole).
+  Membership? get currentSchool {
+    if (me == null || me!.isSuperadmin) return null;
+    final list = schools;
+    return list.where((m) => m.schoolId == _schoolId).firstOrNull ??
+        list.firstOrNull;
+  }
+
+  Role? get currentRole => currentSchool?.role;
+
+  Future<void> selectSchool(int schoolId) async {
+    _schoolId = schoolId;
+    await _storage.write(key: 'school', value: '$schoolId');
+    coursesChanged();
+  }
+
+  Future<void> refreshInvites() async {
+    invites =
+        me == null || me!.isSuperadmin ? [] : await api.myStudentInvites();
+    notifyListeners();
+  }
+
+  Future<void> refreshDocs() async {
+    final student = me?.memberships.any((m) => m.role == Role.student) ?? false;
+    myDocs = student ? await api.myDocuments() : [];
+    notifyListeners();
+  }
 
   String get serverUrl => api.baseUrl;
 
@@ -28,9 +95,11 @@ class Session extends ChangeNotifier {
     final server = await _storage.read(key: 'server');
     if (server != null && server.isNotEmpty) api.baseUrl = server;
     api.token = await _storage.read(key: 'token');
+    _schoolId = int.tryParse(await _storage.read(key: 'school') ?? '');
     if (api.token != null) {
       try {
         me = await api.me();
+        await Future.wait([refreshDocs(), refreshInvites()]);
       } on ApiException catch (e) {
         if (e.status == 401) await logout();
       }
@@ -65,12 +134,21 @@ class Session extends ChangeNotifier {
   Future<void> refresh() async {
     me = await api.me();
     notifyListeners();
+    try {
+      await Future.wait([refreshDocs(), refreshInvites()]);
+    } catch (_) {
+      // I documenti si ricaricano dal Profilo: non blocca l'accesso.
+    }
   }
 
   Future<void> logout() async {
     api.token = null;
     me = null;
+    myDocs = [];
+    invites = [];
+    _schoolId = null;
     await _storage.delete(key: 'token');
+    await _storage.delete(key: 'school');
     notifyListeners();
   }
 }
