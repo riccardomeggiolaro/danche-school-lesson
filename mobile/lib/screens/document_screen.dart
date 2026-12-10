@@ -19,9 +19,16 @@ class DocumentScreen extends StatefulWidget {
 
   /// Per lo staff: di chi è il documento.
   final String? studentName;
+
+  /// Per lo studente: la scuola che chiede il documento.
+  final String? schoolName;
   final bool staff;
   const DocumentScreen(
-      {super.key, required this.slot, this.studentName, this.staff = false});
+      {super.key,
+      required this.slot,
+      this.studentName,
+      this.schoolName,
+      this.staff = false});
   @override
   State<DocumentScreen> createState() => _DocumentScreenState();
 }
@@ -122,6 +129,55 @@ class _DocumentScreenState extends State<DocumentScreen> {
                 ? 'Caricato: controllo automatico in corso'
                 : 'Caricato: in attesa di convalida');
       }
+    });
+  }
+
+  /// Documenti già caricati per altre scuole (o altri tipi), da riusare.
+  List<(SchoolDocs, DocSlot)> _reusable() {
+    final session = context.read<Session>();
+    final list = [
+      for (final s in session.myDocs)
+        for (final d in s.slots)
+          if (d.document != null && d.type.id != _slot.type.id) (s, d)
+    ];
+    // Prima quelli con lo stesso nome (es. "Certificato medico").
+    final name = _slot.type.name.toLowerCase();
+    list.sort((a, b) => (a.$2.type.name.toLowerCase() == name ? 0 : 1)
+        .compareTo(b.$2.type.name.toLowerCase() == name ? 0 : 1));
+    return list;
+  }
+
+  Future<void> _reuse() async {
+    final session = context.read<Session>();
+    final options = _reusable();
+    final picked = await showModalBottomSheet<DocSlot>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const ListTile(
+            title: Text('Usa un file già caricato'),
+            subtitle: Text('La scuola lo controllerà comunque per conto suo.'),
+          ),
+          for (final (school, slot) in options)
+            ListTile(
+              leading: DocStateIcon(slot.state),
+              title: Text('${slot.type.name} · ${school.schoolName}'),
+              subtitle: Text(
+                  '${slot.document!.originalName} · caricato il ${formatDate(slot.document!.uploadedAt)}'),
+              onTap: () => Navigator.pop(ctx, slot),
+            ),
+        ]),
+      ),
+    );
+    if (picked == null) return;
+    await _run(() async {
+      final slot =
+          await session.api.reuseMyDocument(_slot.type.id, picked.document!.id);
+      _update(slot);
+      _watchAi();
+      await session.refreshDocs();
+      if (mounted) showInfo(context, 'File copiato: ora va convalidato');
     });
   }
 
@@ -250,13 +306,13 @@ class _DocumentScreenState extends State<DocumentScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(slot.type.name),
-          bottom: widget.studentName == null
+          bottom: (widget.studentName ?? widget.schoolName) == null
               ? null
               : PreferredSize(
                   preferredSize: const Size.fromHeight(24),
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(widget.studentName!),
+                    child: Text((widget.studentName ?? widget.schoolName)!),
                   ),
                 ),
         ),
@@ -306,6 +362,14 @@ class _DocumentScreenState extends State<DocumentScreen> {
                   : 'Carica una nuova versione'),
               onPressed: _busy ? null : _pickFile,
             ),
+            if (_reusable().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.content_copy),
+                label: const Text('Usa un file già caricato'),
+                onPressed: _busy ? null : _reuse,
+              ),
+            ],
             const SizedBox(height: 16),
             Text(
               'Il documento lo vedono solo gli insegnanti della scuola e il '

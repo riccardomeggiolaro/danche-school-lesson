@@ -1,6 +1,7 @@
 """Documenti degli studenti (certificato medico ecc.) e abbonamento."""
 
 import os
+import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -294,6 +295,14 @@ async def upload_my_document(
         os.remove(path)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Il file è vuoto")
 
+    return _save_upload(db, user, t, name, Path(filename).name, size, background)
+
+
+def _save_upload(
+    db: Session, user: User, t: DocumentType, name: str, original_name: str, size: int,
+    background: BackgroundTasks,
+) -> DocSlotOut:
+    """Salva il file come documento dello studente per il tipo t (in attesa)."""
     doc = db.scalar(
         select(StudentDocument).where(
             StudentDocument.user_id == user.id, StudentDocument.doc_type_id == t.id
@@ -306,7 +315,7 @@ async def upload_my_document(
     else:
         old_file = doc.file
     doc.file = name
-    doc.original_name = Path(filename).name[:255]
+    doc.original_name = original_name[:255]
     doc.size = size
     doc.status = DocStatus.pending.value
     doc.expires_on = None
@@ -324,6 +333,24 @@ async def upload_my_document(
     return DocSlotOut(
         type=DocumentTypeOut.model_validate(t), state=doc_state(doc), document=_doc_out(doc)
     )
+
+
+@router.post("/document-types/{type_id}/mine/from/{doc_id}", response_model=DocSlotOut)
+def reuse_my_document(
+    type_id: int, doc_id: int, background: BackgroundTasks,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Usa un file già caricato (per esempio per un'altra scuola): la convalida resta separata."""
+    t = _doc_type(db, type_id)
+    _student_membership(db, t.school_id, user.id)
+    src = db.get(StudentDocument, doc_id)
+    if src is None or src.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento non trovato")
+    if src.doc_type_id == t.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "È già questo documento")
+    name = new_video_name(Path(src.file).suffix.lower())
+    shutil.copyfile(document_path(src.file), document_path(name))
+    return _save_upload(db, user, t, name, src.original_name, src.size, background)
 
 
 # --- lato insegnante / gestore -------------------------------------------

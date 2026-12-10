@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/doc_status.dart';
+import '../widgets/school_switcher.dart';
 import '../widgets/ui.dart';
 import 'document_screen.dart';
 import 'new_student_screen.dart';
@@ -47,8 +48,10 @@ class _StudentsTabState extends State<StudentsTab> {
     final schools = me.isSuperadmin
         ? await session.api.schools()
         : [
-            for (final m in me.staffOf)
-              School.fromJson({'id': m.schoolId, 'name': m.schoolName})
+            // Solo la scuola scelta, se lì è insegnante.
+            for (final m in [session.currentSchool].nonNulls)
+              if (isStaff(m.role))
+                School.fromJson({'id': m.schoolId, 'name': m.schoolName})
           ];
     final students = Future.wait(
         [for (final s in schools) session.api.schoolStudents(s.id)]);
@@ -219,7 +222,7 @@ class _StudentsTabState extends State<StudentsTab> {
         label: const Text('Nuovo studente'),
       ),
       appBar: AppBar(
-        title: const Text('Studenti'),
+        title: const SchoolTitle(fallback: 'Studenti'),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(64),
           child: Padding(

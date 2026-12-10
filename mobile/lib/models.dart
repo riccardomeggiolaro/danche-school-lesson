@@ -319,7 +319,11 @@ class StudentInviteInfo {
         emailSentAt = j['email_sent_at'] == null
             ? null
             : DateTime.parse(j['email_sent_at']).toLocal(),
-        link = j['link'];
+        link = j['link'],
+        existingAccount = j['existing_account'] ?? false;
+
+  /// L'email ha già un account: deve solo accettare l'invito nell'app.
+  final bool existingAccount;
 
   /// Testo pronto da incollare su WhatsApp.
   String shareText(String schoolName) =>
@@ -353,5 +357,24 @@ class InviteLookup {
       : name = j['name'],
         email = j['email'],
         schoolName = j['school_name'],
-        courseNames = [for (final c in j['course_names'] as List) c as String];
+        courseNames = [for (final c in j['course_names'] as List) c as String],
+        existingAccount = j['existing_account'] ?? false;
+
+  /// Ha già un account: deve accedere e accettare, non registrarsi.
+  final bool existingAccount;
+}
+
+/// Invito di una scuola ricevuto da chi ha già un account.
+class MyStudentInvite {
+  final int id;
+  final int schoolId;
+  final String schoolName;
+  final List<String> courseNames;
+  final String invitedBy;
+  MyStudentInvite.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        schoolId = j['school_id'],
+        schoolName = j['school_name'],
+        courseNames = [for (final c in j['course_names'] as List) c as String],
+        invitedBy = j['invited_by'] ?? '';
 }

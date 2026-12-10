@@ -6,12 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..deps import (
-    current_user,
-    ensure_no_other_student_school,
-    require_school_role,
-    require_superadmin,
-)
+from ..deps import current_user, require_school_role, require_superadmin
 from ..media import delete_documents, delete_videos
 from ..models import (
     Course,
@@ -121,8 +116,6 @@ def change_role(
 ):
     require_school_role(db, user, school_id, Role.admin)
     m = _membership(db, school_id, user_id)
-    if data.role == Role.student and m.role != Role.student:
-        ensure_no_other_student_school(db, m.user, school_id)
     m.role = data.role
     db.commit()
     return MemberOut(user_id=m.user.id, name=m.user.name, email=m.user.email, role=m.role)

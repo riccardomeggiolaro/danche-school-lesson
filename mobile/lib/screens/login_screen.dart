@@ -48,6 +48,8 @@ class _LoginScreenState extends State<LoginScreen> {
         _invite = inv;
         if (_name.text.trim().isEmpty) _name.text = inv.name;
         _email.text = inv.email;
+        // Ha già un account: accede e accetta l'invito dall'app.
+        if (inv.existingAccount) _register = false;
       });
     } catch (_) {
       // Non è un invito personale (es. codice del corso): nessun precompilato.
@@ -125,6 +127,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           setState(() => _register = s.first),
                     ),
                     const SizedBox(height: 16),
+                    if (!_register &&
+                        _invite != null &&
+                        _invite!.existingAccount)
+                      Card(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        child: ListTile(
+                          leading: const Icon(Icons.mark_email_read_outlined),
+                          title: Text('Invito di ${_invite!.schoolName}'),
+                          subtitle: const Text(
+                              'Hai già un account: accedi e tocca "Accetta".'),
+                        ),
+                      ),
                     if (_register && _invite != null)
                       Card(
                         color: Theme.of(context).colorScheme.primaryContainer,

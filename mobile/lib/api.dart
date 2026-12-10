@@ -188,6 +188,16 @@ class Api {
   Future<NewStudentResult> resendStudentInvite(int id) async =>
       NewStudentResult.fromJson(await post('/student-invites/$id/resend'));
   Future<void> cancelStudentInvite(int id) => delete('/student-invites/$id');
+  Future<List<MyStudentInvite>> myStudentInvites() async =>
+      (await get('/me/student-invites') as List)
+          .map((j) => MyStudentInvite.fromJson(j))
+          .toList();
+  Future<void> acceptStudentInvite(int id) =>
+      post('/me/student-invites/$id/accept');
+  Future<void> declineStudentInvite(int id) =>
+      post('/me/student-invites/$id/decline');
+  Future<DocSlot> reuseMyDocument(int typeId, int docId) async =>
+      DocSlot.fromJson(await post('/document-types/$typeId/mine/from/$docId'));
   Future<InviteLookup> lookupInvite(String code) async =>
       InviteLookup.fromJson(await get(
           '/student-invites/lookup?code=${Uri.encodeQueryComponent(code)}'));

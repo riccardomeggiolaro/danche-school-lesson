@@ -4,15 +4,16 @@ import 'package:provider/provider.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/doc_status.dart';
+import '../widgets/school_switcher.dart';
 import '../widgets/ui.dart';
 import 'course_screen.dart';
 import 'document_screen.dart';
 import 'platform_screen.dart';
 import 'students_screen.dart';
 
-/// Schermata principale con il menu in basso. Le voci dipendono dal ruolo:
-/// Corsi per tutti, Studenti per insegnanti e gestore, Scuole solo per il
-/// gestore della piattaforma, Profilo.
+/// Schermata principale con il menu in basso. Le voci dipendono dal ruolo
+/// nella scuola scelta: Corsi per tutti, Studenti per insegnanti e gestore,
+/// Scuole solo per il gestore della piattaforma, Profilo.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -34,7 +35,8 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Corsi'),
         const CoursesTab(),
       ),
-      if (me.isSuperadmin || me.staffOf.isNotEmpty)
+      if (me.isSuperadmin ||
+          (session.currentRole != null && isStaff(session.currentRole!)))
         (
           const NavigationDestination(
               icon: Icon(Icons.groups_outlined),
@@ -128,10 +130,14 @@ class _CoursesTabState extends State<CoursesTab> {
     if (created == true) await _reload();
   }
 
-  /// Le scuole in cui l'utente può creare corsi: tutte per il gestore.
+  /// Le scuole in cui l'utente può creare corsi: tutte per il gestore,
+  /// altrimenti quella scelta.
   Future<List<Membership>> _creatableSchools() async {
-    final me = context.read<Session>().me!;
-    if (!me.isSuperadmin) return me.staffOf;
+    final session = context.read<Session>();
+    if (!session.me!.isSuperadmin) {
+      final current = session.currentSchool;
+      return [if (current != null && isStaff(current.role)) current];
+    }
     final (_, schools) = await _data;
     return [
       for (final s in schools)
@@ -185,10 +191,13 @@ class _CoursesTabState extends State<CoursesTab> {
     if (session.coursesVersion != _version) _load();
     final me = session.me!;
     final owner = me.isSuperadmin;
-    final student = !owner && me.staffOf.isEmpty;
+    final current = session.currentSchool;
+    final student = !owner && (current == null || current.role == Role.student);
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(owner ? 'Tutti i corsi' : 'I miei corsi')),
+      appBar: AppBar(
+          title:
+              SchoolTitle(fallback: owner ? 'Tutti i corsi' : 'I miei corsi')),
       floatingActionButton: student
           ? FloatingActionButton.extended(
               onPressed: _joinCourse,
@@ -210,7 +219,14 @@ class _CoursesTabState extends State<CoursesTab> {
               return EmptyState(
                   icon: Icons.cloud_off, text: snap.error.toString());
             }
-            final (courses, schools) = snap.data!;
+            final (all, schools) = snap.data!;
+            // Fuori dal gestore si vede solo la scuola scelta.
+            final courses = owner
+                ? all
+                : [
+                    for (final c in all)
+                      if (c.schoolId == current?.schoolId) c
+                  ];
             // Gruppi per scuola: il gestore vede anche le scuole senza corsi.
             final groups = <int, (String, List<Course>)>{
               for (final s in schools) s.id: (s.name, <Course>[]),
@@ -222,18 +238,26 @@ class _CoursesTabState extends State<CoursesTab> {
                   .add(c);
             }
             if (groups.isEmpty) {
-              return EmptyState(
-                icon: owner ? Icons.school : Icons.video_library_outlined,
-                text: owner
-                    ? 'Nessuna scuola ancora.\nCreane una dalla sezione "Scuole".'
-                    : student
-                        ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
-                        : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
-              );
+              return ListView(children: [
+                const StudentInvitesBanner(),
+                SizedBox(
+                  height: 420,
+                  child: EmptyState(
+                    icon: owner ? Icons.school : Icons.video_library_outlined,
+                    text: owner
+                        ? 'Nessuna scuola ancora.\nCreane una dalla sezione "Scuole".'
+                        : student
+                            ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
+                            : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
+                  ),
+                ),
+              ]);
             }
             final expired = [
-              for (final m in me.memberships)
-                if (m.role == Role.student && m.subscriptionExpired) m
+              if (current != null &&
+                  current.role == Role.student &&
+                  current.subscriptionExpired)
+                current
             ];
             final sorted = groups.values.toList()
               ..sort(
@@ -241,6 +265,7 @@ class _CoursesTabState extends State<CoursesTab> {
             return ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
+                const StudentInvitesBanner(),
                 for (final m in expired)
                   Card(
                     margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -248,18 +273,20 @@ class _CoursesTabState extends State<CoursesTab> {
                     child: ListTile(
                       leading: const Icon(Icons.lock_clock),
                       title: Text(
-                          'Abbonamento ${m.schoolName} scaduto il ${formatDate(m.activeUntil!)}'),
+                          'Abbonamento scaduto il ${formatDate(m.activeUntil!)}'),
                       subtitle: const Text(
                           'Le lezioni successive sono bloccate: rivolgiti alla scuola per rinnovarlo.'),
                     ),
                   ),
                 for (final (name, list) in sorted) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text(name,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(color: theme.colorScheme.primary)),
-                  ),
+                  // Il nome della scuola è già nel titolo, tranne per il gestore.
+                  if (owner)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text(name,
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(color: theme.colorScheme.primary)),
+                    ),
                   if (list.isEmpty)
                     ListTile(
                       dense: true,
@@ -286,6 +313,8 @@ class ProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final me = session.me!;
+    final current = session.currentSchool;
+    final docs = current?.role == Role.student ? session.currentDocs : null;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Profilo')),
@@ -301,37 +330,35 @@ class ProfileTab extends StatelessWidget {
             leading: Icon(Icons.admin_panel_settings),
             title: Text('Gestore della piattaforma'),
           ),
-        // Il gestore vede tutte le scuole: niente ruoli per singola scuola.
-        if (!me.isSuperadmin)
-          for (final m in me.memberships)
-            if (m.role != Role.student)
-              ListTile(
-                leading: const Icon(Icons.school_outlined),
-                title: Text(m.schoolName),
-                subtitle: Text(roleLabel(m.role)),
-              ),
-        // Studente: per ogni scuola abbonamento e documenti richiesti.
-        for (final school in session.myDocs) ...[
+        const StudentInvitesBanner(),
+        // Solo la scuola scelta: ruolo, abbonamento e documenti.
+        if (current != null) ...[
           const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(school.schoolName,
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(color: theme.colorScheme.primary)),
+          ListTile(
+            leading: const Icon(Icons.school_outlined),
+            title: Text(current.schoolName),
+            subtitle: Text(roleLabel(current.role)),
+            trailing: session.schools.length > 1
+                ? TextButton(
+                    onPressed: () => showSchoolPicker(context),
+                    child: const Text('Cambia scuola'))
+                : null,
           ),
+        ],
+        if (docs != null) ...[
           Builder(builder: (context) {
-            final (text, color) = subscriptionText(school.activeUntil, context);
+            final (text, color) = subscriptionText(docs.activeUntil, context);
             return ListTile(
               leading: Icon(Icons.card_membership, color: color),
               title: Text(text, style: TextStyle(color: color)),
             );
           }),
-          if (school.slots.isEmpty)
+          if (docs.slots.isEmpty)
             const ListTile(
               leading: Icon(Icons.description_outlined),
               title: Text('Nessun documento richiesto'),
             ),
-          for (final slot in school.slots)
+          for (final slot in docs.slots)
             ListTile(
               leading: DocStateIcon(slot.state),
               title: Text(slot.type.name),
@@ -341,7 +368,8 @@ class ProfileTab extends StatelessWidget {
                 await Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (_) => DocumentScreen(slot: slot)));
+                        builder: (_) => DocumentScreen(
+                            slot: slot, schoolName: docs.schoolName)));
                 try {
                   await session.refreshDocs();
                 } catch (e) {

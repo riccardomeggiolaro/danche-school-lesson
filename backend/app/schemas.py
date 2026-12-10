@@ -184,10 +184,13 @@ class StudentInviteOut(BaseModel):
     email_sent_at: datetime | None
     # Link da condividere (es. su WhatsApp) se l'email non arriva.
     link: str
+    # L'email ha già un account: deve solo accettare l'invito nell'app.
+    existing_account: bool = False
 
 
 class NewStudentOut(BaseModel):
-    # "invited": invito creato; "enrolled": aveva già un account ed è stato iscritto.
+    # "invited": invito creato (anche per chi ha già un account: lo accetta nell'app);
+    # "enrolled": era già studente della scuola, aggiunto ai corsi.
     status: Literal["invited", "enrolled"]
     email_sent: bool
     # Perché l'email non è partita (se email_sent è falso).
@@ -200,6 +203,19 @@ class InviteLookupOut(BaseModel):
     email: str
     school_name: str
     course_names: list[str]
+    # Ha già un account: deve accedere e accettare, non registrarsi.
+    existing_account: bool = False
+
+
+class MyStudentInviteOut(BaseModel):
+    """Invito ricevuto da chi ha già un account: lo accetta o rifiuta nell'app."""
+
+    id: int
+    school_id: int
+    school_name: str
+    course_names: list[str]
+    invited_by: str
+    expires_at: datetime
 
 
 # --- documenti ----------------------------------------------------------

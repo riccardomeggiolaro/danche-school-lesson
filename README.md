@@ -24,11 +24,13 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
 - Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
-- Uno studente sta in **una sola scuola**: il codice di un corso di un'altra scuola, un invito
-  o "Nuovo studente" da un'altra scuola vengono rifiutati con il messaggio "già iscritto a
-  un'altra scuola". Nella sua scuola può seguire più corsi. Una persona può comunque essere
-  insegnante in una scuola e studente in un'altra. Chi prima di questa regola era studente in
-  più scuole resta com'è: lo sistema a mano il gestore.
+- Una persona può far parte di **più scuole** (come studente, insegnante o tutti e due). In alto
+  c'è il **selettore della scuola**: Corsi, Studenti e Profilo mostrano solo la scuola scelta, e il
+  menu cambia in base al ruolo in quella scuola. Documenti, scadenze e abbonamento sono
+  **separati per scuola**: ognuna chiede i suoi documenti e li convalidano solo i suoi
+  insegnanti. Per comodità lo studente può usare **"Usa un file già caricato"** (per esempio lo
+  stesso certificato già dato a un'altra scuola): il file viene copiato e la nuova scuola lo
+  convalida per conto suo. Il gestore vede sempre tutte le scuole.
 - L'admin è solo il gestore della piattaforma (i proprietari dell'app): non si possono creare
   admin di scuola né dall'app né con gli inviti. Gli admin di scuola di versioni precedenti
   diventano insegnanti al primo avvio.
@@ -71,7 +73,9 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
   il link trova la registrazione già compilata e sceglie solo la password (il codice vale
   `INVITE_VALID_DAYS` giorni e solo con quell'email). Finché non si registra compare in
   "In attesa di registrazione", da dove si può reinviare l'email, copiare il codice, mandarlo
-  su WhatsApp o annullare. Se l'email ha già un account, lo studente viene iscritto subito.
+  su WhatsApp o annullare. Se l'email ha già un account non si registra di nuovo: nell'app
+  trova "La scuola X ti ha invitato" con **Accetta** / **Rifiuta** (e il link dell'email lo porta
+  all'accesso). Se è già studente di quella scuola viene solo aggiunto ai nuovi corsi.
   Senza email configurata l'invito si crea lo stesso e il codice si condivide a mano.
 - Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
   "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.

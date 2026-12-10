@@ -41,7 +41,8 @@ def test_teacher_registers_student(client, login, register, outbox):
 
     look = client.get("/api/student-invites/lookup", params={"code": code.lower()}).json()
     assert look == {"name": "Nuova Studentessa", "email": "nuova@example.com",
-                    "school_name": "Scuola Danza", "course_names": ["Hip hop", "Jazz"]}
+                    "school_name": "Scuola Danza", "course_names": ["Hip hop", "Jazz"],
+                    "existing_account": False}
 
     # Con un'altra email non vale.
     r = client.post("/api/auth/register", json={
@@ -62,15 +63,42 @@ def test_teacher_registers_student(client, login, register, outbox):
     assert client.get("/api/student-invites/lookup", params={"code": code}).status_code == 404
 
 
-def test_existing_user_enrolled_directly(client, login, register, outbox):
+def test_existing_user_accepts_in_app(client, login, register, outbox):
     school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
     existing = register("gia@example.com")
-    r = client.post(f"/api/schools/{school['id']}/students", json={
+    r = client.post(f"/api/schools/{sid}/students", json={
         "name": "Gia", "email": "gia@example.com", "course_ids": [course["id"]]}, headers=root)
-    assert r.json()["status"] == "enrolled" and r.json()["email_sent"]
+    out = r.json()
+    assert out["status"] == "invited" and out["invite"]["existing_account"]
+    assert "Accetta" in outbox[-1][2]
+    # Non è ancora nella scuola: deve accettare.
+    assert client.get("/api/me/courses", headers=existing).json() == []
+    look = client.get("/api/student-invites/lookup", params={"code": out["invite"]["code"]}).json()
+    assert look["existing_account"] is True
+    mine = client.get("/api/me/student-invites", headers=existing).json()
+    assert [(i["school_name"], i["course_names"]) for i in mine] == [("Scuola Danza", ["Hip hop"])]
+    other = register("altro@example.com")
+    assert client.post(f"/api/me/student-invites/{mine[0]['id']}/accept", headers=other).status_code == 404
+    assert client.post(f"/api/me/student-invites/{mine[0]['id']}/accept", headers=existing).status_code == 204
     assert [c["name"] for c in client.get("/api/me/courses", headers=existing).json()] == ["Hip hop"]
-    # Un insegnante non diventa studente.
-    r = client.post(f"/api/schools/{school['id']}/students", json={
+    assert client.get("/api/me/student-invites", headers=existing).json() == []
+
+    # Già studente della scuola: aggiunto subito ai nuovi corsi.
+    jazz = client.post(f"/api/schools/{sid}/courses", json={"name": "Jazz"}, headers=teacher).json()
+    r = client.post(f"/api/schools/{sid}/students", json={
+        "name": "Gia", "email": "gia@example.com", "course_ids": [jazz["id"]]}, headers=teacher)
+    assert r.json()["status"] == "enrolled"
+    assert len(client.get("/api/me/courses", headers=existing).json()) == 2
+
+    # Rifiutare un invito lo cancella.
+    r = client.post(f"/api/schools/{sid}/students", json={
+        "name": "Altro", "email": "altro@example.com", "course_ids": [jazz["id"]]}, headers=teacher)
+    inv_id = client.get("/api/me/student-invites", headers=other).json()[0]["id"]
+    assert client.post(f"/api/me/student-invites/{inv_id}/decline", headers=other).status_code == 204
+    assert client.get(f"/api/schools/{sid}/student-invites", headers=teacher).json() == []
+    # Un insegnante della scuola non diventa studente.
+    r = client.post(f"/api/schools/{sid}/students", json={
         "name": "T", "email": "teacher@example.com", "course_ids": [course["id"]]}, headers=root)
     assert r.status_code == 400
 
@@ -97,35 +125,46 @@ def test_without_email_resend_and_cancel(client, login, register):
     assert client.get(f"/api/schools/{school['id']}/student-invites", headers=teacher).json() == []
 
 
-def test_student_in_one_school_only(client, login, register, outbox):
+def test_student_in_more_schools(client, login, register, outbox):
     school, root, teacher, course = setup_school(client, login, register)
     other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
     inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
     other_teacher = register("other@example.com", invite_code=inv["code"])
-    other_course = client.post(
-        f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=other_teacher).json()
+    tango = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"},
+                        headers=other_teacher).json()
 
     student = register("s@example.com", course_code=course["enroll_code"])
-    # Codice di un corso di un'altra scuola: bloccato.
-    r = client.post("/api/courses/join", json={"code": other_course["enroll_code"]}, headers=student)
-    assert r.status_code == 400 and "un'altra scuola" in r.json()["detail"]
-    # Nuovo studente da un insegnante dell'altra scuola: bloccato.
-    r = client.post(f"/api/schools/{other['id']}/students", json={
-        "name": "S", "email": "s@example.com", "course_ids": [other_course["id"]]}, headers=other_teacher)
-    assert r.status_code == 400 and "un'altra scuola" in r.json()["detail"]
-    # Invito per email, usato da chi è già studente altrove: bloccato.
-    client.post(f"/api/schools/{other['id']}/students", json={
-        "name": "N", "email": "n@example.com", "course_ids": [other_course["id"]]}, headers=other_teacher)
-    code = outbox[-1][2].split("?invito=")[1].split()[0]
-    n = register("n@example.com", course_code=course["enroll_code"])
-    assert client.post("/api/courses/join", json={"code": code}, headers=n).status_code == 400
-    # Il gestore non può rendere studente chi lo è già altrove.
-    me = client.get("/api/me", headers=other_teacher).json()
-    r = client.put(f"/api/schools/{school['id']}/members/{me['id']}", json={"role": "student"}, headers=root)
-    assert r.status_code in (400, 404)
-    # Altri corsi della stessa scuola: ok.
-    jazz = client.post(f"/api/schools/{school['id']}/courses", json={"name": "Jazz"}, headers=teacher).json()
-    assert client.post("/api/courses/join", json={"code": jazz["enroll_code"]}, headers=student).status_code < 300
-    # Un insegnante può essere studente in un'altra scuola.
-    assert client.post("/api/courses/join", json={"code": course["enroll_code"]},
-                       headers=other_teacher).status_code < 300
+    assert client.post("/api/courses/join", json={"code": tango["enroll_code"]},
+                       headers=student).status_code < 300
+    me = client.get("/api/me", headers=student).json()
+    assert sorted(m["school_name"] for m in me["memberships"]) == ["Altra", "Scuola Danza"]
+
+    # Documenti e abbonamento separati per scuola.
+    uid = me["id"]
+    until = (date.today() + timedelta(days=30)).isoformat()
+    client.put(f"/api/schools/{school['id']}/students/{uid}/subscription",
+               json={"active_until": until}, headers=teacher)
+    docs = {d["school_name"]: d for d in client.get("/api/me/documents", headers=student).json()}
+    assert docs["Scuola Danza"]["active_until"] == until and docs["Altra"]["active_until"] is None
+    t1 = docs["Scuola Danza"]["slots"][0]["type"]["id"]
+    t2 = docs["Altra"]["slots"][0]["type"]["id"]
+    r = client.put(f"/api/document-types/{t1}/mine", params={"filename": "c.pdf"},
+                   content=b"%PDF-1.4 x", headers=student)
+    d1 = r.json()["document"]["id"]
+    client.post(f"/api/documents/{d1}/approve", json={"expires_on": until}, headers=teacher)
+    # La convalida di una scuola non vale per l'altra.
+    docs = {d["school_name"]: d for d in client.get("/api/me/documents", headers=student).json()}
+    assert docs["Scuola Danza"]["slots"][0]["state"] == "expiring"
+    assert docs["Altra"]["slots"][0]["state"] == "missing"
+    # L'insegnante dell'altra scuola non convalida i documenti della prima.
+    assert client.post(f"/api/documents/{d1}/approve", json={"expires_on": until},
+                       headers=other_teacher).status_code == 403
+    # "Usa lo stesso file": copia per l'altra scuola, in attesa di convalida.
+    r = client.post(f"/api/document-types/{t2}/mine/from/{d1}", headers=student)
+    assert r.status_code == 200 and r.json()["state"] == "pending"
+    d2 = r.json()["document"]["id"]
+    assert d2 != d1
+    link = client.get(f"/api/documents/{d2}/link", headers=other_teacher).json()
+    assert client.get(link["url"]).content == b"%PDF-1.4 x"
+    assert client.post(f"/api/document-types/{t2}/mine/from/{d2}", headers=student).status_code == 400
+    assert client.post(f"/api/document-types/{t2}/mine/from/{d1}", headers=other_teacher).status_code in (403, 404)
