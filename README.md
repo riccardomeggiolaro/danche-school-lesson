@@ -28,8 +28,12 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - L'admin è solo il gestore della piattaforma (i proprietari dell'app): non si possono creare
   admin di scuola né dall'app né con gli inviti. Gli admin di scuola di versioni precedenti
   diventano insegnanti al primo avvio.
-- Menu in basso: **Corsi** e **Profilo** per tutti, **Scuole** solo per il gestore. Nei Corsi il
-  gestore vede tutte le scuole, anche quelle senza corsi, con i loro corsi.
+- Menu in basso: **Corsi** e **Profilo** per tutti, **Studenti** per insegnanti e gestore,
+  **Scuole** solo per il gestore. Nei Corsi il gestore vede tutte le scuole, anche quelle senza
+  corsi, con i loro corsi.
+- **Studenti**: tutti gli studenti della scuola (per il gestore di tutte le scuole, divisi per
+  scuola), con ricerca per nome o email. Toccando uno studente si vedono i corsi della scuola
+  con una spunta: spuntare lo iscrive, togliere la spunta lo toglie dal corso.
 - Il gestore non ha ruoli nelle singole scuole (non accetta inviti né si iscrive ai corsi): il
   Profilo mostra solo "Gestore della piattaforma".
 - Il Profilo non ha inviti né iscrizioni: il codice invito si usa in registrazione, il codice

@@ -118,6 +118,19 @@ class Student {
         email = j['email'];
 }
 
+/// Studente della scuola con i corsi (di quella scuola) a cui è iscritto.
+class SchoolStudent {
+  final int userId;
+  final String name;
+  final String email;
+  final Set<int> courseIds;
+  SchoolStudent.fromJson(Map<String, dynamic> j)
+      : userId = j['user_id'],
+        name = j['name'],
+        email = j['email'],
+        courseIds = {for (final id in j['course_ids'] as List) id as int};
+}
+
 class Invite {
   final int id;
   final Role role;

@@ -6,9 +6,11 @@ import '../session.dart';
 import '../widgets/ui.dart';
 import 'course_screen.dart';
 import 'platform_screen.dart';
+import 'students_screen.dart';
 
 /// Schermata principale con il menu in basso. Le voci dipendono dal ruolo:
-/// Corsi per tutti, Scuole solo per il gestore della piattaforma, Profilo.
+/// Corsi per tutti, Studenti per insegnanti e gestore, Scuole solo per il
+/// gestore della piattaforma, Profilo.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -29,6 +31,14 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Corsi'),
         const CoursesTab(),
       ),
+      if (me.isSuperadmin || me.staffOf.isNotEmpty)
+        (
+          const NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
+              selectedIcon: Icon(Icons.groups),
+              label: 'Studenti'),
+          const StudentsTab(),
+        ),
       if (me.isSuperadmin)
         (
           const NavigationDestination(

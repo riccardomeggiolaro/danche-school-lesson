@@ -13,7 +13,7 @@ from ..deps import (
 )
 from ..media import delete_videos
 from ..models import STAFF_ROLES, Course, Enrollment, Lesson, Membership, Role, School, User
-from ..schemas import CourseIn, CourseOut, CoursePatch, StudentOut
+from ..schemas import CourseIn, CourseOut, CoursePatch, SchoolStudentOut, StudentOut
 from ..security import random_code
 
 router = APIRouter(tags=["corsi"])
@@ -146,6 +146,55 @@ def list_students(course_id: int, user: User = Depends(current_user), db: Sessio
         .order_by(User.name)
     ).all()
     return [StudentOut(user_id=r[0], name=r[1], email=r[2], enrolled_at=r[3]) for r in rows]
+
+
+@router.get("/schools/{school_id}/students", response_model=list[SchoolStudentOut])
+def school_students(school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Tutti gli studenti della scuola con i corsi a cui sono iscritti."""
+    if db.get(School, school_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scuola non trovata")
+    require_school_role(db, user, school_id, *STAFF_ROLES)
+    students = db.execute(
+        select(User.id, User.name, User.email)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.school_id == school_id, Membership.role == Role.student)
+        .order_by(func.lower(User.name))
+    ).all()
+    enrolled: dict[int, list[int]] = {}
+    for uid, cid in db.execute(
+        select(Enrollment.user_id, Enrollment.course_id)
+        .join(Course, Course.id == Enrollment.course_id)
+        .where(Course.school_id == school_id)
+    ):
+        enrolled.setdefault(uid, []).append(cid)
+    return [
+        SchoolStudentOut(user_id=r[0], name=r[1], email=r[2], course_ids=sorted(enrolled.get(r[0], [])))
+        for r in students
+    ]
+
+
+@router.put("/courses/{course_id}/students/{user_id}", status_code=204)
+def add_student(
+    course_id: int, user_id: int,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    """Iscrive al corso uno studente che è già nella scuola."""
+    course = get_course(db, course_id)
+    require_course_staff(db, user, course)
+    role = db.scalar(
+        select(Membership.role).where(
+            Membership.user_id == user_id, Membership.school_id == course.school_id
+        )
+    )
+    if role != Role.student:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Studente non presente nella scuola")
+    exists = db.scalar(
+        select(Enrollment.id).where(Enrollment.course_id == course_id, Enrollment.user_id == user_id)
+    )
+    if exists is None:
+        db.add(Enrollment(user_id=user_id, course_id=course_id))
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/courses/{course_id}/students/{user_id}", status_code=204)

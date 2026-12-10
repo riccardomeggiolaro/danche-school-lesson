@@ -133,6 +133,13 @@ class StudentOut(BaseModel):
     enrolled_at: datetime
 
 
+class SchoolStudentOut(BaseModel):
+    user_id: int
+    name: str
+    email: str
+    course_ids: list[int]
+
+
 # --- lezioni ------------------------------------------------------------
 
 class LessonIn(BaseModel):

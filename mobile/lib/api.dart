@@ -156,6 +156,16 @@ class Api {
       (await get('/courses/$courseId/students') as List)
           .map((j) => Student.fromJson(j))
           .toList();
+  Future<void> addStudent(int courseId, int userId) =>
+      put('/courses/$courseId/students/$userId', {});
+  Future<List<SchoolStudent>> schoolStudents(int schoolId) async =>
+      (await get('/schools/$schoolId/students') as List)
+          .map((j) => SchoolStudent.fromJson(j))
+          .toList();
+  Future<List<Course>> schoolCourses(int schoolId) async =>
+      (await get('/schools/$schoolId/courses') as List)
+          .map((j) => Course.fromJson(j))
+          .toList();
   Future<void> removeStudent(int courseId, int userId) =>
       delete('/courses/$courseId/students/$userId');
 

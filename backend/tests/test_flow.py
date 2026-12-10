@@ -161,3 +161,26 @@ def test_owner_has_no_school_roles(client, login, register):
     r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=root)
     assert r.status_code == 400
     assert client.get("/api/me", headers=root).json()["memberships"] == []
+
+
+def test_teacher_manages_school_students(client, login, register):
+    school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
+    other = client.post(f"/api/schools/{sid}/courses", json={"name": "Jazz"}, headers=teacher).json()
+    student = register("st@example.com", course_code=course["enroll_code"])
+    sid_user = client.get("/api/me", headers=student).json()["id"]
+
+    rows = client.get(f"/api/schools/{sid}/students", headers=teacher).json()
+    assert [(r["email"], r["course_ids"]) for r in rows] == [("st@example.com", [course["id"]])]
+    assert client.get(f"/api/schools/{sid}/students", headers=student).status_code == 403
+
+    # Aggiunto a un altro corso e tolto dal primo: resta tra gli studenti della scuola.
+    assert client.put(f"/api/courses/{other['id']}/students/{sid_user}", headers=teacher).status_code == 204
+    assert client.delete(f"/api/courses/{course['id']}/students/{sid_user}", headers=teacher).status_code == 204
+    rows = client.get(f"/api/schools/{sid}/students", headers=root).json()
+    assert rows[0]["course_ids"] == [other["id"]]
+    assert [c["name"] for c in client.get("/api/me/courses", headers=student).json()] == ["Jazz"]
+
+    # Non si possono iscrivere insegnanti o persone di altre scuole.
+    tid = client.get("/api/me", headers=teacher).json()["id"]
+    assert client.put(f"/api/courses/{other['id']}/students/{tid}", headers=teacher).status_code == 404
