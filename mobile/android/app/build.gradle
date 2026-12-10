@@ -7,8 +7,8 @@ plugins {
 
 android {
     namespace = "it.lezionivideo.lezioni_video"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    compileSdk = 36
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,12 +30,12 @@ android {
         versionName = flutter.versionName
         // http in chiaro solo per le build di prova in rete locale:
         // flutter build apk --android-project-arg=cleartext=true
-        manifestPlaceholders = [usesCleartextTraffic: project.findProperty("cleartext") ?: "false"]
+        manifestPlaceholders += [usesCleartextTraffic: project.findProperty("cleartext") ?: "false"]
     }
 
     buildTypes {
         debug {
-            manifestPlaceholders = [usesCleartextTraffic: "true"]
+            manifestPlaceholders += [usesCleartextTraffic: "true"]
         }
         release {
             // TODO: Add your own signing config for the release build.
