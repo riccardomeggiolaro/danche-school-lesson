@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..deps import course_access, current_user, get_course, require_course_staff
+from ..deps import (
+    course_access,
+    current_user,
+    get_course,
+    require_course_staff,
+    student_active_until,
+)
 from ..media import VIDEO_TYPES, delete_videos, new_video_name, video_path
 from ..models import STAFF_ROLES, Lesson, Role, User
 from ..schemas import LessonIn, LessonOut, LessonPatch, PlaybackOut
@@ -37,7 +43,7 @@ def kind_of(lesson: Lesson) -> str | None:
     return "upload" if lesson.source == "upload" else classify(lesson.video_url).kind
 
 
-def _out(lesson: Lesson, role: Role) -> LessonOut:
+def _out(lesson: Lesson, role: Role, active_until=None) -> LessonOut:
     staff = role in STAFF_ROLES
     return LessonOut(
         id=lesson.id,
@@ -50,7 +56,13 @@ def _out(lesson: Lesson, role: Role) -> LessonOut:
         video_kind=kind_of(lesson),
         video_url=lesson.video_url if staff and lesson.source == "link" else None,
         video_size=lesson.video_size if staff else None,
+        locked=is_locked(lesson, role, active_until),
     )
+
+
+def is_locked(lesson: Lesson, role: Role, active_until) -> bool:
+    """Lo studente vede solo le lezioni con data entro la fine dell'abbonamento."""
+    return role == Role.student and active_until is not None and lesson.lesson_date > active_until
 
 
 def _lesson(db: Session, lesson_id: int) -> Lesson:
@@ -69,8 +81,9 @@ def list_lessons(course_id: int, user: User = Depends(current_user), db: Session
         .where(Lesson.course_id == course_id)
         .order_by(Lesson.lesson_date.desc(), Lesson.id.desc())
     )
+    until = student_active_until(db, user, course.school_id) if role == Role.student else None
     # Gli studenti non vedono le lezioni il cui file è ancora da caricare.
-    return [_out(x, role) for x in lessons if role in STAFF_ROLES or has_video(x)]
+    return [_out(x, role, until) for x in lessons if role in STAFF_ROLES or has_video(x)]
 
 
 @router.post("/courses/{course_id}/lessons", response_model=LessonOut, status_code=201)
@@ -100,7 +113,8 @@ def read_lesson(lesson_id: int, user: User = Depends(current_user), db: Session 
     role = course_access(db, user, lesson.course)
     if role not in STAFF_ROLES and not has_video(lesson):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lezione non trovata")
-    return _out(lesson, role)
+    until = student_active_until(db, user, lesson.course.school_id) if role == Role.student else None
+    return _out(lesson, role, until)
 
 
 @router.patch("/lessons/{lesson_id}", response_model=LessonOut)
@@ -203,7 +217,13 @@ async def upload_video(
 def play(lesson_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Dice al player cosa aprire, solo a chi può vedere il corso."""
     lesson = _lesson(db, lesson_id)
-    course_access(db, user, lesson.course)
+    role = course_access(db, user, lesson.course)
+    until = student_active_until(db, user, lesson.course.school_id) if role == Role.student else None
+    if is_locked(lesson, role, until):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Abbonamento scaduto il {until.strftime('%d/%m/%Y')}: rivolgiti alla scuola",
+        )
     if not has_video(lesson):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Il video non è ancora stato caricato")
     if lesson.source == "upload":

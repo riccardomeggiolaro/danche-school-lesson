@@ -35,6 +35,8 @@ class MembershipOut(BaseModel):
     school_id: int
     school_name: str
     role: Role
+    # Solo studenti: ultimo giorno di abbonamento (None = senza limite).
+    active_until: date | None = None
 
 
 class MeOut(BaseModel):
@@ -138,6 +140,78 @@ class SchoolStudentOut(BaseModel):
     name: str
     email: str
     course_ids: list[int]
+    active_until: date | None = None
+    # Documenti obbligatori mancanti, rifiutati o scaduti.
+    docs_todo: int = 0
+    # Documenti caricati in attesa di convalida.
+    docs_pending: int = 0
+    # Documenti validi che scadono entro 30 giorni.
+    docs_expiring: int = 0
+
+
+class SubscriptionIn(BaseModel):
+    active_until: date | None = None
+
+
+# --- documenti ----------------------------------------------------------
+
+class DocumentTypeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    required: bool = True
+    has_expiry: bool = True
+
+
+class DocumentTypePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    required: bool | None = None
+    has_expiry: bool | None = None
+
+
+class DocumentTypeOut(ORM):
+    id: int
+    school_id: int
+    name: str
+    required: bool
+    has_expiry: bool
+
+
+class DocumentOut(BaseModel):
+    id: int
+    original_name: str
+    size: int
+    uploaded_at: datetime
+    expires_on: date | None
+    reject_reason: str
+    reviewed_at: datetime | None
+
+
+class DocSlotOut(BaseModel):
+    """Un documento richiesto con lo stato per uno studente."""
+
+    type: DocumentTypeOut
+    # missing | pending | rejected | expired | expiring | valid
+    state: str
+    document: DocumentOut | None = None
+
+
+class SchoolDocsOut(BaseModel):
+    school_id: int
+    school_name: str
+    active_until: date | None
+    slots: list[DocSlotOut]
+
+
+class ApproveIn(BaseModel):
+    expires_on: date | None = None
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=255)
+
+
+class FileLinkOut(BaseModel):
+    url: str
+    content_type: str
 
 
 # --- lezioni ------------------------------------------------------------
@@ -173,6 +247,8 @@ class LessonOut(BaseModel):
     # Solo per admin e insegnanti (per modificarla).
     video_url: str | None = None
     video_size: int | None = None
+    # Solo studenti: lezione successiva alla fine dell'abbonamento.
+    locked: bool = False
 
 
 class PlaybackOut(BaseModel):

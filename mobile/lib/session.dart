@@ -23,6 +23,19 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Documenti e abbonamento dello studente, per scuola (vuoto per lo staff).
+  List<SchoolDocs> myDocs = [];
+
+  /// Documenti obbligatori che lo studente deve ancora caricare o ricaricare.
+  int get docsToDo =>
+      myDocs.expand((s) => s.slots).where((d) => d.needsAction).length;
+
+  Future<void> refreshDocs() async {
+    final student = me?.memberships.any((m) => m.role == Role.student) ?? false;
+    myDocs = student ? await api.myDocuments() : [];
+    notifyListeners();
+  }
+
   String get serverUrl => api.baseUrl;
 
   Future<void> setServerUrl(String url) async {
@@ -38,6 +51,7 @@ class Session extends ChangeNotifier {
     if (api.token != null) {
       try {
         me = await api.me();
+        await refreshDocs();
       } on ApiException catch (e) {
         if (e.status == 401) await logout();
       }
@@ -72,11 +86,17 @@ class Session extends ChangeNotifier {
   Future<void> refresh() async {
     me = await api.me();
     notifyListeners();
+    try {
+      await refreshDocs();
+    } catch (_) {
+      // I documenti si ricaricano dal Profilo: non blocca l'accesso.
+    }
   }
 
   Future<void> logout() async {
     api.token = null;
     me = null;
+    myDocs = [];
     await _storage.delete(key: 'token');
     notifyListeners();
   }

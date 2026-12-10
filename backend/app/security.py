@@ -44,6 +44,27 @@ def normalize_code(code: str) -> str:
     return code.strip().upper().replace("-", "").replace(" ", "")
 
 
+def create_file_token(user_id: int, kind: str, object_id: int) -> str:
+    """Link a scadenza per aprire un documento senza l'header Authorization."""
+    s = get_settings()
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "oid": object_id,
+        "typ": kind,
+        "exp": now + timedelta(hours=1),
+    }
+    return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
+
+
+def check_file_token(token: str, kind: str, object_id: int) -> bool:
+    try:
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return False
+    return payload.get("typ") == kind and payload.get("oid") == object_id
+
+
 def create_stream_token(user_id: int, lesson_id: int) -> str:
     """Link di riproduzione a scadenza: il player non può mandare l'header Authorization."""
     s = get_settings()

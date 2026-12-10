@@ -1,4 +1,4 @@
-"""File video caricati sul server."""
+"""File caricati sul server: video delle lezioni e documenti degli studenti."""
 
 import os
 import secrets
@@ -36,5 +36,36 @@ def delete_videos(names) -> None:
             continue
         try:
             os.remove(video_path(name))
+        except FileNotFoundError:
+            pass
+
+
+# Documenti degli studenti: foto o PDF.
+DOCUMENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+MAX_DOCUMENT_MB = 20
+
+
+def documents_dir() -> Path:
+    path = Path(get_settings().media_dir) / "documents"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def document_path(name: str) -> Path:
+    return documents_dir() / Path(name).name
+
+
+def delete_documents(names) -> None:
+    for name in names:
+        if not name:
+            continue
+        try:
+            os.remove(document_path(name))
         except FileNotFoundError:
             pass

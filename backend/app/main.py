@@ -7,8 +7,8 @@ from sqlalchemy import delete, inspect, select, text
 from . import models  # noqa: F401  (registra le tabelle)
 from .config import get_settings
 from .db import Base, SessionLocal, engine
-from .models import Enrollment, Membership, User
-from .routers import auth, courses, lessons, schools
+from .models import Enrollment, Membership, School, User, default_document_type
+from .routers import auth, courses, documents, lessons, schools
 from .security import hash_password
 
 
@@ -25,14 +25,24 @@ def upgrade_schema() -> None:
             conn.execute(text(f"ALTER TABLE lessons ADD COLUMN video_size {big}"))
         if engine.dialect.name == "postgresql":
             conn.execute(text("ALTER TABLE lessons ALTER COLUMN video_url DROP NOT NULL"))
+        mcols = {c["name"] for c in inspect(engine).get_columns("memberships")}
+        if "active_until" not in mcols:
+            conn.execute(text("ALTER TABLE memberships ADD COLUMN active_until DATE"))
         # Il ruolo admin è solo del gestore: gli admin di scuola diventano insegnanti.
         conn.execute(text("UPDATE memberships SET role = 'teacher' WHERE role = 'admin'"))
         conn.execute(text("UPDATE invites SET role = 'teacher' WHERE role = 'admin'"))
 
 
 def bootstrap() -> None:
+    new_documents = not inspect(engine).has_table("document_types")
     Base.metadata.create_all(engine)
     upgrade_schema()
+    if new_documents:
+        # Prima volta con i documenti: ogni scuola chiede il certificato medico.
+        with SessionLocal() as db:
+            for school in db.scalars(select(School)):
+                db.add(default_document_type(school.id))
+            db.commit()
     s = get_settings()
     if not (s.superadmin_email and s.superadmin_password):
         return
@@ -69,7 +79,7 @@ if origins:
         CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"]
     )
 
-for r in (auth.router, schools.router, courses.router, lessons.router):
+for r in (auth.router, schools.router, courses.router, lessons.router, documents.router):
     app.include_router(r, prefix="/api")
 
 

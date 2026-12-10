@@ -34,6 +34,18 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 - **Studenti**: tutti gli studenti della scuola (per il gestore di tutte le scuole, divisi per
   scuola), con ricerca per nome o email. Toccando uno studente si vedono i corsi della scuola
   con una spunta: spuntare lo iscrive, togliere la spunta lo toglie dal corso.
+- **Documenti**: il gestore sceglie, per ogni scuola, quali documenti chiedere (scheda della
+  scuola → "Documenti richiesti"; ogni nuova scuola parte con il certificato medico,
+  obbligatorio e con scadenza). Lo studente li carica dal **Profilo** (foto o PDF, max 20 MB):
+  ❗ da caricare → ⚠️ in attesa di convalida → ✅ valido fino al giorno indicato; possono anche
+  essere rifiutati (con motivo) o scaduti, e allora vanno ricaricati. Insegnanti e gestore li
+  convalidano dalla scheda dello studente (sezione **Studenti**), inserendo la data di scadenza.
+  I documenti mancanti non bloccano le lezioni: c'è solo l'avviso (pallino sul Profilo). I file
+  stanno in `MEDIA_DIR/documents` e si aprono solo con un link a scadenza, per lo studente
+  stesso, gli insegnanti della scuola e il gestore.
+- **Abbonamento**: dalla scheda dello studente l'insegnante imposta "abilitato fino al" (+1 mese,
+  +3 mesi, +1 anno, una data o senza scadenza), per scuola. Le lezioni con data successiva
+  restano visibili con un lucchetto ma non si aprono; quelle precedenti restano disponibili.
 - Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
   "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
   Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna
@@ -191,6 +203,10 @@ Senza `DATABASE_URL` usa SQLite (`dev.db`). Le tabelle vengono create all'avvio;
 cambierà conviene introdurre Alembic per le migrazioni.
 
 ## Limiti di questa prima versione
+
+- Il certificato medico è un dato sanitario (GDPR, art. 9): prima dell'uso reale serve
+  un'informativa privacy per gli studenti e una regola su quanto tenere i documenti scaduti.
+  L'app non cancella ancora da sola i documenti vecchi.
 
 - I video caricati non vengono ricompressi: conviene caricarli già in mp4 (H.264) a una
   risoluzione ragionevole.

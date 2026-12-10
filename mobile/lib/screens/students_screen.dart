@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../session.dart';
+import '../widgets/doc_status.dart';
 import '../widgets/ui.dart';
+import 'document_screen.dart';
 
 /// Una scuola con i suoi studenti, per la sezione "Studenti".
 class _SchoolStudents {
@@ -21,10 +23,13 @@ class StudentsTab extends StatefulWidget {
   State<StudentsTab> createState() => _StudentsTabState();
 }
 
+enum _Filter { all, toValidate, missingDocs, expired }
+
 class _StudentsTabState extends State<StudentsTab> {
   late Future<List<_SchoolStudents>> _data;
   late int _version;
   String _query = '';
+  _Filter _filter = _Filter.all;
 
   @override
   void initState() {
@@ -61,10 +66,56 @@ class _StudentsTabState extends State<StudentsTab> {
   }
 
   bool _matches(SchoolStudent s) {
+    final ok = switch (_filter) {
+      _Filter.all => true,
+      _Filter.toValidate => s.docsPending > 0,
+      _Filter.missingDocs => s.docsTodo > 0,
+      _Filter.expired => s.subscriptionExpired,
+    };
     final q = _query.trim().toLowerCase();
-    return q.isEmpty ||
-        s.name.toLowerCase().contains(q) ||
-        s.email.toLowerCase().contains(q);
+    return ok &&
+        (q.isEmpty ||
+            s.name.toLowerCase().contains(q) ||
+            s.email.toLowerCase().contains(q));
+  }
+
+  /// Stato complessivo dei documenti: ❗ da fare, ⚠ da convalidare, ✓ a posto.
+  static DocState _docState(SchoolStudent s) => s.docsTodo > 0
+      ? DocState.missing
+      : s.docsPending > 0
+          ? DocState.pending
+          : s.docsExpiring > 0
+              ? DocState.expiring
+              : DocState.valid;
+
+  Widget _filters(List<_SchoolStudents> groups) {
+    final all = groups.expand((g) => g.students).toList();
+    int count(bool Function(SchoolStudent) f) => all.where(f).length;
+    final options = [
+      (_Filter.all, 'Tutti', all.length),
+      (_Filter.toValidate, 'Da convalidare', count((s) => s.docsPending > 0)),
+      (_Filter.missingDocs, 'Documenti mancanti', count((s) => s.docsTodo > 0)),
+      (
+        _Filter.expired,
+        'Abbonamento scaduto',
+        count((s) => s.subscriptionExpired)
+      ),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Row(children: [
+        for (final (f, label, n) in options)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              label: Text('$label ($n)'),
+              selected: _filter == f,
+              onSelected: (_) => setState(() => _filter = f),
+            ),
+          ),
+      ]),
+    );
   }
 
   @override
@@ -113,7 +164,7 @@ class _StudentsTabState extends State<StudentsTab> {
               );
             }
             final showSchool = groups.length > 1;
-            final children = <Widget>[];
+            final children = <Widget>[_filters(groups)];
             for (final g in groups) {
               final list = g.students.where(_matches).toList();
               if (list.isEmpty) continue;
@@ -127,15 +178,38 @@ class _StudentsTabState extends State<StudentsTab> {
               }
               for (final s in list) {
                 final n = s.courseIds.length;
+                final until = s.activeUntil;
                 children.add(ListTile(
                   leading: CircleAvatar(
                       child:
                           Text(s.name.isEmpty ? '?' : s.name[0].toUpperCase())),
                   title: Text(s.name),
-                  subtitle: Text('${s.email}\n'
-                      '${n == 0 ? 'Nessun corso' : '$n cors${n == 1 ? 'o' : 'i'}'}'),
+                  subtitle: Text.rich(TextSpan(children: [
+                    TextSpan(text: '${s.email}\n'),
+                    TextSpan(
+                        text: n == 0
+                            ? 'Nessun corso'
+                            : '$n cors${n == 1 ? 'o' : 'i'}'),
+                    if (until != null)
+                      TextSpan(
+                        text: s.subscriptionExpired
+                            ? ' · scaduto il ${formatDate(until)}'
+                            : ' · fino al ${formatDate(until)}',
+                        style: s.subscriptionExpired
+                            ? TextStyle(color: Colors.red.shade600)
+                            : null,
+                      ),
+                  ])),
                   isThreeLine: true,
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Tooltip(
+                    message: switch (_docState(s)) {
+                      DocState.missing => 'Documenti da caricare',
+                      DocState.pending => 'Documenti da convalidare',
+                      DocState.expiring => 'Documenti in scadenza',
+                      _ => 'Documenti a posto',
+                    },
+                    child: DocStateIcon(_docState(s)),
+                  ),
                   onTap: () async {
                     await Navigator.push(
                       context,
@@ -149,9 +223,12 @@ class _StudentsTabState extends State<StudentsTab> {
                 ));
               }
             }
-            if (children.isEmpty) {
-              return const EmptyState(
-                  icon: Icons.search_off, text: 'Nessuno studente trovato.');
+            if (children.length == 1) {
+              children.add(const Padding(
+                padding: EdgeInsets.all(32),
+                child: Text('Nessuno studente trovato.',
+                    textAlign: TextAlign.center),
+              ));
             }
             return ListView(
                 padding: const EdgeInsets.only(bottom: 24), children: children);
@@ -175,6 +252,7 @@ class StudentCoursesScreen extends StatefulWidget {
 
 class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
   List<Course>? _courses;
+  SchoolDocs? _docs;
   Object? _error;
   late final Set<int> _enrolled = {...widget.student.courseIds};
   final Set<int> _busy = {};
@@ -186,13 +264,94 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
   }
 
   Future<void> _load() async {
+    final api = context.read<Session>().api;
     try {
-      final courses =
-          await context.read<Session>().api.schoolCourses(widget.school.id);
-      if (mounted) setState(() => _courses = courses);
+      final courses = api.schoolCourses(widget.school.id);
+      final docs =
+          api.studentDocuments(widget.school.id, widget.student.userId);
+      final (c, d) = (await courses, await docs);
+      if (mounted) {
+        setState(() {
+          _courses = c;
+          _docs = d;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  Future<void> _setSubscription(DateTime? until) async {
+    final session = context.read<Session>();
+    try {
+      await session.api
+          .setSubscription(widget.school.id, widget.student.userId, until);
+      session.coursesChanged();
+      await _load();
+      if (mounted) {
+        showInfo(
+            context,
+            until == null
+                ? 'Abbonamento senza scadenza'
+                : 'Abilitato fino al ${formatDate(until)}');
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Scelta rapida: +1, +3, +12 mesi dalla scadenza attuale (o da oggi).
+  Future<void> _editSubscription() async {
+    final current = _docs?.activeUntil;
+    final base = current != null && !isPast(current) ? current : today();
+    DateTime plusMonths(int m) => DateTime(base.year, base.month + m, base.day);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            title: Text('Abbonamento di ${widget.student.name}'),
+            subtitle: Text(current == null
+                ? 'Ora senza scadenza'
+                : 'Ora fino al ${formatDate(current)}'),
+          ),
+          for (final (m, label) in [
+            (1, '+1 mese'),
+            (3, '+3 mesi'),
+            (12, '+1 anno')
+          ])
+            ListTile(
+              leading: const Icon(Icons.add_circle_outline),
+              title: Text(label),
+              subtitle: Text('Fino al ${formatDate(plusMonths(m))}'),
+              onTap: () => Navigator.pop(ctx, 'm$m'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.edit_calendar),
+            title: const Text('Scegli una data'),
+            onTap: () => Navigator.pop(ctx, 'date'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.all_inclusive),
+            title: const Text('Senza scadenza'),
+            onTap: () => Navigator.pop(ctx, 'none'),
+          ),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'none') return _setSubscription(null);
+    if (choice.startsWith('m')) {
+      return _setSubscription(plusMonths(int.parse(choice.substring(1))));
+    }
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Abilitato fino al',
+      initialDate: current ?? today(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(today().year + 10),
+    );
+    if (picked != null) await _setSubscription(picked);
   }
 
   Future<void> _toggle(Course c, bool add) async {
@@ -238,6 +397,45 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
                 title: Text(widget.student.email),
                 subtitle: Text(widget.school.name),
               ),
+              const Divider(),
+              Builder(builder: (context) {
+                final (text, color) =
+                    subscriptionText(_docs?.activeUntil, context);
+                return ListTile(
+                  leading: Icon(Icons.card_membership, color: color),
+                  title: Text(text, style: TextStyle(color: color)),
+                  subtitle: const Text(
+                      'Le lezioni con data successiva restano bloccate'),
+                  trailing: const Icon(Icons.edit),
+                  onTap: _editSubscription,
+                );
+              }),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text('Documenti',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(color: theme.colorScheme.primary)),
+              ),
+              if (_docs!.slots.isEmpty)
+                const ListTile(title: Text('La scuola non chiede documenti.')),
+              for (final slot in _docs!.slots)
+                ListTile(
+                  leading: DocStateIcon(slot.state),
+                  title: Text(slot.type.name),
+                  subtitle: Text(docStateText(slot)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => DocumentScreen(
+                                slot: slot,
+                                studentName: widget.student.name,
+                                staff: true)));
+                    _load();
+                  },
+                ),
               const Divider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),

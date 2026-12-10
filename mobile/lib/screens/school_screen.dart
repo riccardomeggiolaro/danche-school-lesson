@@ -19,6 +19,7 @@ class SchoolScreen extends StatefulWidget {
 class _SchoolScreenState extends State<SchoolScreen> {
   List<Member>? _members;
   List<Invite>? _invites;
+  List<DocumentType> _docTypes = [];
 
   Api get _api => context.read<Session>().api;
   int get _schoolId => widget.membership.schoolId;
@@ -33,10 +34,12 @@ class _SchoolScreenState extends State<SchoolScreen> {
     try {
       final members = await _api.members(_schoolId);
       final invites = await _api.invites(_schoolId);
+      final docTypes = await _api.documentTypes(_schoolId);
       if (!mounted) return;
       setState(() {
         _members = members;
         _invites = invites;
+        _docTypes = docTypes;
       });
     } catch (e) {
       if (mounted) showError(context, e);
@@ -49,6 +52,26 @@ class _SchoolScreenState extends State<SchoolScreen> {
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
+    }
+  }
+
+  /// Crea ([type] null) o modifica un documento richiesto agli studenti.
+  Future<void> _editDocType([DocumentType? type]) async {
+    final result = await showDialog<(String, bool, bool)>(
+      context: context,
+      builder: (_) => _DocTypeDialog(type: type),
+    );
+    if (result == null) return;
+    final (name, required, hasExpiry) = result;
+    await _run(() => type == null
+        ? _api.createDocumentType(_schoolId, name, required, hasExpiry)
+        : _api.updateDocumentType(type.id, name, required, hasExpiry));
+  }
+
+  Future<void> _deleteDocType(DocumentType type) async {
+    if (await confirmDialog(context, 'Eliminare "${type.name}"?',
+        'Non verrà più chiesto agli studenti e i file già caricati verranno eliminati.')) {
+      await _run(() => _api.deleteDocumentType(type.id));
     }
   }
 
@@ -110,6 +133,35 @@ class _SchoolScreenState extends State<SchoolScreen> {
               child: ListView(
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
+                    ListTile(
+                      title: const Text('Documenti richiesti agli studenti'),
+                      trailing: TextButton.icon(
+                        icon: const Icon(Icons.add),
+                        label: const Text('Aggiungi'),
+                        onPressed: () => _editDocType(),
+                      ),
+                    ),
+                    if (_docTypes.isEmpty)
+                      const ListTile(
+                        leading: Icon(Icons.description_outlined),
+                        title: Text('Nessun documento richiesto'),
+                      ),
+                    for (final t in _docTypes)
+                      ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(t.name),
+                        subtitle: Text([
+                          t.required ? 'Obbligatorio' : 'Facoltativo',
+                          t.hasExpiry ? 'con scadenza' : 'senza scadenza',
+                        ].join(' · ')),
+                        onTap: () => _editDocType(t),
+                        trailing: IconButton(
+                          tooltip: 'Elimina',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteDocType(t),
+                        ),
+                      ),
+                    const Divider(),
                     if (pending.isNotEmpty) ...[
                       const ListTile(title: Text('Inviti in attesa')),
                       for (final i in pending)
@@ -173,4 +225,66 @@ class _SchoolScreenState extends State<SchoolScreen> {
             ),
     );
   }
+}
+
+class _DocTypeDialog extends StatefulWidget {
+  final DocumentType? type;
+  const _DocTypeDialog({this.type});
+  @override
+  State<_DocTypeDialog> createState() => _DocTypeDialogState();
+}
+
+class _DocTypeDialogState extends State<_DocTypeDialog> {
+  late final _name = TextEditingController(text: widget.type?.name ?? '');
+  late bool _required = widget.type?.required ?? true;
+  late bool _hasExpiry = widget.type?.hasExpiry ?? true;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(
+            widget.type == null ? 'Nuovo documento' : 'Modifica documento'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+                labelText: 'Nome', hintText: 'Es. Certificato medico'),
+            onChanged: (_) => setState(() {}),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Obbligatorio'),
+            subtitle:
+                const Text('Se manca, lo studente vede il punto esclamativo'),
+            value: _required,
+            onChanged: (v) => setState(() => _required = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ha una scadenza'),
+            subtitle: const Text('Chi convalida inserisce la data di scadenza'),
+            value: _hasExpiry,
+            onChanged: (v) => setState(() => _hasExpiry = v),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Annulla')),
+          FilledButton(
+            onPressed: _name.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop(
+                    context, (_name.text.trim(), _required, _hasExpiry)),
+            child: const Text('Salva'),
+          ),
+        ],
+      );
 }

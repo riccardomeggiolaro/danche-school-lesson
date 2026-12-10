@@ -15,6 +15,7 @@ from ..media import delete_videos
 from ..models import STAFF_ROLES, Course, Enrollment, Lesson, Membership, Role, School, User
 from ..schemas import CourseIn, CourseOut, CoursePatch, SchoolStudentOut, StudentOut
 from ..security import random_code
+from .documents import school_types, summarize, user_docs
 
 router = APIRouter(tags=["corsi"])
 
@@ -155,7 +156,7 @@ def school_students(school_id: int, user: User = Depends(current_user), db: Sess
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Scuola non trovata")
     require_school_role(db, user, school_id, *STAFF_ROLES)
     students = db.execute(
-        select(User.id, User.name, User.email)
+        select(User.id, User.name, User.email, Membership.active_until)
         .join(Membership, Membership.user_id == User.id)
         .where(Membership.school_id == school_id, Membership.role == Role.student)
         .order_by(func.lower(User.name))
@@ -167,10 +168,15 @@ def school_students(school_id: int, user: User = Depends(current_user), db: Sess
         .where(Course.school_id == school_id)
     ):
         enrolled.setdefault(uid, []).append(cid)
-    return [
-        SchoolStudentOut(user_id=r[0], name=r[1], email=r[2], course_ids=sorted(enrolled.get(r[0], [])))
-        for r in students
-    ]
+    types = school_types(db, school_id)
+    out = []
+    for r in students:
+        todo, pending, expiring = summarize(types, user_docs(db, r[0], [t.id for t in types]))
+        out.append(SchoolStudentOut(
+            user_id=r[0], name=r[1], email=r[2], course_ids=sorted(enrolled.get(r[0], [])),
+            active_until=r[3], docs_todo=todo, docs_pending=pending, docs_expiring=expiring,
+        ))
+    return out
 
 
 @router.put("/courses/{course_id}/students/{user_id}", status_code=204)

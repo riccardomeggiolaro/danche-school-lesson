@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../session.dart';
+import '../widgets/doc_status.dart';
 import '../widgets/ui.dart';
 import 'course_screen.dart';
+import 'document_screen.dart';
 import 'platform_screen.dart';
 import 'students_screen.dart';
 
@@ -22,7 +24,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final me = context.watch<Session>().me!;
+    final session = context.watch<Session>();
+    final me = session.me!;
     final tabs = <(NavigationDestination, Widget)>[
       (
         const NavigationDestination(
@@ -48,9 +51,16 @@ class _HomeScreenState extends State<HomeScreen> {
           const PlatformScreen(),
         ),
       (
-        const NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
+        NavigationDestination(
+            // Pallino rosso se lo studente ha documenti da caricare.
+            icon: Badge(
+                isLabelVisible: session.docsToDo > 0,
+                label: Text('${session.docsToDo}'),
+                child: const Icon(Icons.person_outline)),
+            selectedIcon: Badge(
+                isLabelVisible: session.docsToDo > 0,
+                label: Text('${session.docsToDo}'),
+                child: const Icon(Icons.person)),
             label: 'Profilo'),
         const ProfileTab(),
       ),
@@ -221,12 +231,28 @@ class _CoursesTabState extends State<CoursesTab> {
                         : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
               );
             }
+            final expired = [
+              for (final m in me.memberships)
+                if (m.role == Role.student && m.subscriptionExpired) m
+            ];
             final sorted = groups.values.toList()
               ..sort(
                   (a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
             return ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
+                for (final m in expired)
+                  Card(
+                    margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    color: theme.colorScheme.errorContainer,
+                    child: ListTile(
+                      leading: const Icon(Icons.lock_clock),
+                      title: Text(
+                          'Abbonamento ${m.schoolName} scaduto il ${formatDate(m.activeUntil!)}'),
+                      subtitle: const Text(
+                          'Le lezioni successive sono bloccate: rivolgiti alla scuola per rinnovarlo.'),
+                    ),
+                  ),
                 for (final (name, list) in sorted) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -278,11 +304,52 @@ class ProfileTab extends StatelessWidget {
         // Il gestore vede tutte le scuole: niente ruoli per singola scuola.
         if (!me.isSuperadmin)
           for (final m in me.memberships)
-            ListTile(
-              leading: const Icon(Icons.school_outlined),
-              title: Text(m.schoolName),
-              subtitle: Text(roleLabel(m.role)),
+            if (m.role != Role.student)
+              ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: Text(m.schoolName),
+                subtitle: Text(roleLabel(m.role)),
+              ),
+        // Studente: per ogni scuola abbonamento e documenti richiesti.
+        for (final school in session.myDocs) ...[
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(school.schoolName,
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(color: theme.colorScheme.primary)),
+          ),
+          Builder(builder: (context) {
+            final (text, color) = subscriptionText(school.activeUntil, context);
+            return ListTile(
+              leading: Icon(Icons.card_membership, color: color),
+              title: Text(text, style: TextStyle(color: color)),
+            );
+          }),
+          if (school.slots.isEmpty)
+            const ListTile(
+              leading: Icon(Icons.description_outlined),
+              title: Text('Nessun documento richiesto'),
             ),
+          for (final slot in school.slots)
+            ListTile(
+              leading: DocStateIcon(slot.state),
+              title: Text(slot.type.name),
+              subtitle: Text(docStateText(slot)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => DocumentScreen(slot: slot)));
+                try {
+                  await session.refreshDocs();
+                } catch (e) {
+                  if (context.mounted) showError(context, e);
+                }
+              },
+            ),
+        ],
         const Divider(),
         ListTile(
           leading: const Icon(Icons.dns_outlined),

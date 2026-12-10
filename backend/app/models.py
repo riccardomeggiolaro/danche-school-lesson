@@ -59,6 +59,9 @@ class School(Base):
         back_populates="school", cascade="all, delete-orphan"
     )
     invites: Mapped[list["Invite"]] = relationship(cascade="all, delete-orphan")
+    document_types: Mapped[list["DocumentType"]] = relationship(
+        back_populates="school", cascade="all, delete-orphan"
+    )
 
 
 class Membership(Base):
@@ -71,6 +74,9 @@ class Membership(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     school_id: Mapped[int] = mapped_column(ForeignKey("schools.id", ondelete="CASCADE"))
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"))
+    # Solo studenti: l'abbonamento vale fino a questo giorno compreso. Le lezioni
+    # con data successiva restano bloccate; None = nessun limite.
+    active_until: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="memberships")
     school: Mapped[School] = relationship(back_populates="memberships")
@@ -150,3 +156,59 @@ class Invite(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     school: Mapped[School] = relationship(overlaps="invites")
+
+
+class DocumentType(Base):
+    """Documento che la scuola chiede agli studenti (es. certificato medico)."""
+
+    __tablename__ = "document_types"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    has_expiry: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    school: Mapped[School] = relationship(back_populates="document_types")
+    documents: Mapped[list["StudentDocument"]] = relationship(
+        back_populates="doc_type", cascade="all, delete-orphan"
+    )
+
+
+class DocStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class StudentDocument(Base):
+    """Il file caricato da uno studente per un tipo di documento (uno per tipo)."""
+
+    __tablename__ = "student_documents"
+    __table_args__ = (UniqueConstraint("user_id", "doc_type_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    doc_type_id: Mapped[int] = mapped_column(ForeignKey("document_types.id", ondelete="CASCADE"))
+    file: Mapped[str] = mapped_column(String(80))
+    original_name: Mapped[str] = mapped_column(String(255), default="")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(10), default=DocStatus.pending.value)
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reject_reason: Mapped[str] = mapped_column(String(255), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    doc_type: Mapped[DocumentType] = relationship(back_populates="documents")
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+def default_document_type(school_id: int) -> DocumentType:
+    """Documento chiesto di default a ogni nuova scuola."""
+    return DocumentType(
+        school_id=school_id, name="Certificato medico", required=True, has_expiry=True
+    )

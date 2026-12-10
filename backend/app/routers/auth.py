@@ -112,7 +112,7 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
 @router.get("/me", response_model=MeOut)
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.execute(
-        select(Membership.school_id, School.name, Membership.role)
+        select(Membership.school_id, School.name, Membership.role, Membership.active_until)
         .join(School, School.id == Membership.school_id)
         .where(Membership.user_id == user.id)
         .order_by(School.name)
@@ -124,7 +124,11 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
         is_superadmin=user.is_superadmin,
         # Il gestore non ha ruoli nelle singole scuole.
         memberships=[] if user.is_superadmin else [
-            MembershipOut(school_id=r[0], school_name=r[1], role=r[2]) for r in rows
+            MembershipOut(
+                school_id=r[0], school_name=r[1], role=r[2],
+                active_until=r[3] if r[2] == Role.student else None,
+            )
+            for r in rows
         ],
     )
 

@@ -196,15 +196,15 @@ class Api {
           _lessonBody(title, description, date, source, videoUrl)));
 
   /// Carica il file video in streaming, riportando l'avanzamento da 0 a 1.
-  Future<Lesson> uploadVideo(
-    int lessonId, {
+  /// Carica un file in streaming (corpo = file) con avanzamento.
+  Future<dynamic> _upload(
+    String path, {
     required String filename,
     required int size,
     required Stream<List<int>> data,
     void Function(double progress)? onProgress,
   }) async {
-    final uri = _uri('/lessons/$lessonId/video')
-        .replace(queryParameters: {'filename': filename});
+    final uri = _uri(path).replace(queryParameters: {'filename': filename});
     final req = http.StreamedRequest('PUT', uri)
       ..contentLength = size
       ..headers.addAll({
@@ -236,8 +236,65 @@ class Api {
     if (res.statusCode >= 400) {
       throw ApiException(res.statusCode, _errorMessage(body));
     }
-    return Lesson.fromJson(body);
+    return body;
   }
+
+  Future<Lesson> uploadVideo(
+    int lessonId, {
+    required String filename,
+    required int size,
+    required Stream<List<int>> data,
+    void Function(double progress)? onProgress,
+  }) async =>
+      Lesson.fromJson(await _upload('/lessons/$lessonId/video',
+          filename: filename, size: size, data: data, onProgress: onProgress));
+
+  // --- documenti e abbonamento
+  Future<List<DocumentType>> documentTypes(int schoolId) async =>
+      (await get('/schools/$schoolId/document-types') as List)
+          .map((j) => DocumentType.fromJson(j))
+          .toList();
+  Future<void> createDocumentType(
+          int schoolId, String name, bool required, bool hasExpiry) =>
+      post('/schools/$schoolId/document-types',
+          {'name': name, 'required': required, 'has_expiry': hasExpiry});
+  Future<void> updateDocumentType(
+          int id, String name, bool required, bool hasExpiry) =>
+      patch('/document-types/$id',
+          {'name': name, 'required': required, 'has_expiry': hasExpiry});
+  Future<void> deleteDocumentType(int id) => delete('/document-types/$id');
+
+  Future<List<SchoolDocs>> myDocuments() async =>
+      (await get('/me/documents') as List)
+          .map((j) => SchoolDocs.fromJson(j))
+          .toList();
+  Future<DocSlot> uploadMyDocument(
+    int typeId, {
+    required String filename,
+    required int size,
+    required Stream<List<int>> data,
+    void Function(double progress)? onProgress,
+  }) async =>
+      DocSlot.fromJson(await _upload('/document-types/$typeId/mine',
+          filename: filename, size: size, data: data, onProgress: onProgress));
+  Future<SchoolDocs> studentDocuments(int schoolId, int userId) async =>
+      SchoolDocs.fromJson(
+          await get('/schools/$schoolId/students/$userId/documents'));
+  Future<DocSlot> approveDocument(int id, DateTime? expiresOn) async =>
+      DocSlot.fromJson(await post('/documents/$id/approve',
+          {'expires_on': expiresOn == null ? null : apiDate(expiresOn)}));
+  Future<DocSlot> rejectDocument(int id, String reason) async =>
+      DocSlot.fromJson(await post('/documents/$id/reject', {'reason': reason}));
+
+  /// Link a scadenza per vedere il file: (url assoluto, tipo MIME).
+  Future<(String, String)> documentLink(int id) async {
+    final j = await get('/documents/$id/link');
+    return (absoluteUrl(j['url']), j['content_type'] as String);
+  }
+
+  Future<void> setSubscription(int schoolId, int userId, DateTime? until) =>
+      put('/schools/$schoolId/students/$userId/subscription',
+          {'active_until': until == null ? null : apiDate(until)});
 
   /// Indirizzo assoluto per un percorso restituito dal server.
   String absoluteUrl(String url) => Uri.parse(baseUrl).resolve(url).toString();

@@ -14,11 +14,31 @@ class Membership {
   final int schoolId;
   final String schoolName;
   final Role role;
+
+  /// Solo studenti: ultimo giorno di abbonamento (null = senza limite).
+  final DateTime? activeUntil;
   Membership.fromJson(Map<String, dynamic> j)
       : schoolId = j['school_id'],
         schoolName = j['school_name'],
-        role = roleFrom(j['role']);
+        role = roleFrom(j['role']),
+        activeUntil = parseDate(j['active_until']);
+
+  bool get subscriptionExpired => isPast(activeUntil);
 }
+
+DateTime? parseDate(dynamic v) => v == null ? null : DateTime.parse(v);
+
+/// Data in formato API (aaaa-mm-gg).
+String apiDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime today() {
+  final n = DateTime.now();
+  return DateTime(n.year, n.month, n.day);
+}
+
+/// Vero se la data (giorno compreso) è già passata.
+bool isPast(DateTime? d) => d != null && d.isBefore(today());
 
 class Me {
   final int id;
@@ -81,6 +101,9 @@ class Lesson {
   final String? videoKind;
   final String? videoUrl;
   final int? videoSize;
+
+  /// Solo studenti: lezione dopo la fine dell'abbonamento.
+  final bool locked;
   Lesson.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         courseId = j['course_id'],
@@ -90,7 +113,8 @@ class Lesson {
         source = j['source'] ?? 'link',
         videoKind = j['video_kind'],
         videoUrl = j['video_url'],
-        videoSize = j['video_size'];
+        videoSize = j['video_size'],
+        locked = j['locked'] ?? false;
 
   bool get isUpload => source == 'upload';
   bool get hasVideo => videoKind != null;
@@ -124,11 +148,95 @@ class SchoolStudent {
   final String name;
   final String email;
   final Set<int> courseIds;
+  final DateTime? activeUntil;
+
+  /// Documenti obbligatori mancanti, rifiutati o scaduti.
+  final int docsTodo;
+
+  /// Documenti in attesa di convalida.
+  final int docsPending;
+
+  /// Documenti validi in scadenza entro 30 giorni.
+  final int docsExpiring;
   SchoolStudent.fromJson(Map<String, dynamic> j)
       : userId = j['user_id'],
         name = j['name'],
         email = j['email'],
-        courseIds = {for (final id in j['course_ids'] as List) id as int};
+        courseIds = {for (final id in j['course_ids'] as List) id as int},
+        activeUntil = parseDate(j['active_until']),
+        docsTodo = j['docs_todo'] ?? 0,
+        docsPending = j['docs_pending'] ?? 0,
+        docsExpiring = j['docs_expiring'] ?? 0;
+
+  bool get subscriptionExpired => isPast(activeUntil);
+}
+
+class DocumentType {
+  final int id;
+  final int schoolId;
+  final String name;
+  final bool required;
+  final bool hasExpiry;
+  DocumentType.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        schoolId = j['school_id'],
+        name = j['name'],
+        required = j['required'],
+        hasExpiry = j['has_expiry'];
+}
+
+class StudentDocument {
+  final int id;
+  final String originalName;
+  final int size;
+  final DateTime uploadedAt;
+  final DateTime? expiresOn;
+  final String rejectReason;
+  StudentDocument.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        originalName = j['original_name'] ?? '',
+        size = j['size'] ?? 0,
+        uploadedAt = DateTime.parse(j['uploaded_at']).toLocal(),
+        expiresOn = parseDate(j['expires_on']),
+        rejectReason = j['reject_reason'] ?? '';
+}
+
+/// Stato di un documento richiesto, dal peggiore al migliore.
+enum DocState { missing, rejected, expired, pending, expiring, valid }
+
+DocState docStateFrom(String s) => DocState.values
+    .firstWhere((d) => d.name == s, orElse: () => DocState.missing);
+
+/// Un documento richiesto con lo stato per uno studente.
+class DocSlot {
+  final DocumentType type;
+  final DocState state;
+  final StudentDocument? document;
+  DocSlot.fromJson(Map<String, dynamic> j)
+      : type = DocumentType.fromJson(j['type']),
+        state = docStateFrom(j['state']),
+        document = j['document'] == null
+            ? null
+            : StudentDocument.fromJson(j['document']);
+
+  /// Lo studente deve fare qualcosa (caricare o ricaricare).
+  bool get needsAction =>
+      type.required &&
+      (state == DocState.missing ||
+          state == DocState.rejected ||
+          state == DocState.expired);
+}
+
+class SchoolDocs {
+  final int schoolId;
+  final String schoolName;
+  final DateTime? activeUntil;
+  final List<DocSlot> slots;
+  SchoolDocs.fromJson(Map<String, dynamic> j)
+      : schoolId = j['school_id'],
+        schoolName = j['school_name'],
+        activeUntil = parseDate(j['active_until']),
+        slots = [for (final s in j['slots'] as List) DocSlot.fromJson(s)];
 }
 
 class Invite {

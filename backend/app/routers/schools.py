@@ -7,8 +7,20 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..deps import current_user, require_school_role, require_superadmin
-from ..media import delete_videos
-from ..models import Course, Enrollment, Invite, Lesson, Membership, Role, School, User
+from ..media import delete_documents, delete_videos
+from ..models import (
+    Course,
+    DocumentType,
+    Enrollment,
+    Invite,
+    Lesson,
+    Membership,
+    Role,
+    School,
+    StudentDocument,
+    User,
+    default_document_type,
+)
 from ..schemas import InviteIn, InviteOut, MemberOut, RoleIn, SchoolIn, SchoolOut
 from ..security import random_code
 
@@ -36,6 +48,8 @@ def create_school(
 ):
     school = School(name=data.name.strip())
     db.add(school)
+    db.flush()
+    db.add(default_document_type(school.id))
     db.commit()
     return school
 
@@ -59,9 +73,15 @@ def delete_school(
     files = db.scalars(
         select(Lesson.video_file).join(Course).where(Course.school_id == school.id)
     ).all()
+    doc_files = db.scalars(
+        select(StudentDocument.file)
+        .join(DocumentType)
+        .where(DocumentType.school_id == school.id)
+    ).all()
     db.delete(school)
     db.commit()
     delete_videos(files)
+    delete_documents(doc_files)
     return Response(status_code=204)
 
 

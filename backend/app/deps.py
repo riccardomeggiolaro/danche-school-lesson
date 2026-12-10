@@ -78,3 +78,14 @@ def course_access(db: Session, user: User, course: Course) -> Role:
 
 def require_course_staff(db: Session, user: User, course: Course) -> Role:
     return require_school_role(db, user, course.school_id, *STAFF_ROLES)
+
+
+def student_active_until(db: Session, user: User, school_id: int):
+    """Ultimo giorno di abbonamento dello studente nella scuola (None = senza limite)."""
+    return db.scalar(
+        select(Membership.active_until).where(
+            Membership.user_id == user.id,
+            Membership.school_id == school_id,
+            Membership.role == Role.student,
+        )
+    )

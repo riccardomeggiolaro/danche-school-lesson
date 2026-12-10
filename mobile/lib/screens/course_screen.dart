@@ -198,6 +198,32 @@ class _CourseScreenState extends State<CourseScreen> {
       separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (context, i) {
         final l = lessons[i];
+        if (l.locked) {
+          final muted = Theme.of(context).colorScheme.outline;
+          return ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.lock)),
+            title: Text(l.title, style: TextStyle(color: muted)),
+            subtitle: Text('${_dateFmt.format(l.lessonDate)}\n'
+                'Bloccata: abbonamento scaduto'),
+            isThreeLine: true,
+            onTap: () => showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                icon: const Icon(Icons.lock),
+                title: const Text('Lezione bloccata'),
+                content: const Text(
+                    'Il tuo abbonamento è scaduto prima di questa lezione. '
+                    'Le lezioni precedenti restano disponibili.\n\n'
+                    'Rivolgiti alla scuola per rinnovarlo.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('OK')),
+                ],
+              ),
+            ),
+          );
+        }
         return ListTile(
           leading: CircleAvatar(child: Icon(_kindIcon(l.videoKind))),
           title: Text(l.title),
