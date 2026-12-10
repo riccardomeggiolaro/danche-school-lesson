@@ -8,7 +8,7 @@ from . import models  # noqa: F401  (registra le tabelle)
 from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .models import Enrollment, Membership, School, User, default_document_type
-from .routers import auth, courses, documents, lessons, schools
+from .routers import auth, courses, documents, lessons, schools, student_invites
 from .security import hash_password
 
 
@@ -85,7 +85,10 @@ if origins:
         CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"]
     )
 
-for r in (auth.router, schools.router, courses.router, lessons.router, documents.router):
+for r in (
+    auth.router, schools.router, courses.router, lessons.router, documents.router,
+    student_invites.router,
+):
     app.include_router(r, prefix="/api")
 
 

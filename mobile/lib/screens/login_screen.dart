@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models.dart';
 import '../session.dart';
 import '../widgets/ui.dart';
 
@@ -19,6 +20,40 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _register = false;
   bool _teacherInvite = false;
   bool _busy = false;
+
+  /// Invito personale dell'insegnante trovato dal codice (per precompilare).
+  InviteLookup? _invite;
+  String _lookedUp = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // Link dell'email: .../?invito=CODICE apre direttamente la registrazione.
+    final code = Uri.base.queryParameters['invito'];
+    if (code != null && code.isNotEmpty) {
+      _register = true;
+      _code.text = code.toUpperCase();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _lookup());
+    }
+  }
+
+  Future<void> _lookup() async {
+    final code = _code.text.trim().toUpperCase();
+    if (_teacherInvite || code.length < 10 || code == _lookedUp) return;
+    _lookedUp = code;
+    try {
+      final inv = await context.read<Session>().api.lookupInvite(code);
+      if (!mounted) return;
+      setState(() {
+        _invite = inv;
+        if (_name.text.trim().isEmpty) _name.text = inv.name;
+        _email.text = inv.email;
+      });
+    } catch (_) {
+      // Non è un invito personale (es. codice del corso): nessun precompilato.
+      if (mounted) setState(() => _invite = null);
+    }
+  }
 
   Future<void> _editServer() async {
     final session = context.read<Session>();
@@ -90,6 +125,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           setState(() => _register = s.first),
                     ),
                     const SizedBox(height: 16),
+                    if (_register && _invite != null)
+                      Card(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        child: ListTile(
+                          leading: const Icon(Icons.mark_email_read_outlined),
+                          title: Text('Iscrizione a ${_invite!.schoolName}'),
+                          subtitle:
+                              Text('Corsi: ${_invite!.courseNames.join(', ')}\n'
+                                  'Controlla i dati e scegli una password.'),
+                        ),
+                      ),
                     if (_register)
                       TextFormField(
                         controller: _name,
@@ -127,10 +173,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _code,
                         textCapitalization: TextCapitalization.characters,
+                        onChanged: (_) => _lookup(),
                         decoration: InputDecoration(
                           labelText: _teacherInvite
                               ? 'Codice invito'
-                              : 'Codice del corso (facoltativo)',
+                              : 'Codice del corso o dell\'invito (facoltativo)',
                         ),
                         validator: (v) =>
                             _teacherInvite && (v ?? '').trim().isEmpty

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
@@ -6,12 +7,16 @@ import '../session.dart';
 import '../widgets/doc_status.dart';
 import '../widgets/ui.dart';
 import 'document_screen.dart';
+import 'new_student_screen.dart';
 
 /// Una scuola con i suoi studenti, per la sezione "Studenti".
 class _SchoolStudents {
   final School school;
   final List<SchoolStudent> students;
-  _SchoolStudents(this.school, this.students);
+
+  /// Registrati dall'insegnante, in attesa che completino l'iscrizione.
+  final List<StudentInviteInfo> invites;
+  _SchoolStudents(this.school, this.students, this.invites);
 }
 
 /// Sezione "Studenti" per insegnanti e gestore: tutti gli studenti delle
@@ -45,11 +50,14 @@ class _StudentsTabState extends State<StudentsTab> {
             for (final m in me.staffOf)
               School.fromJson({'id': m.schoolId, 'name': m.schoolName})
           ];
-    final students = await Future.wait(
+    final students = Future.wait(
         [for (final s in schools) session.api.schoolStudents(s.id)]);
+    final invites = Future.wait(
+        [for (final s in schools) session.api.studentInvites(s.id)]);
+    final (st, inv) = (await students, await invites);
     return [
       for (var i = 0; i < schools.length; i++)
-        _SchoolStudents(schools[i], students[i])
+        _SchoolStudents(schools[i], st[i], inv[i])
     ]..sort((a, b) =>
         a.school.name.toLowerCase().compareTo(b.school.name.toLowerCase()));
   }
@@ -77,6 +85,87 @@ class _StudentsTabState extends State<StudentsTab> {
         (q.isEmpty ||
             s.name.toLowerCase().contains(q) ||
             s.email.toLowerCase().contains(q));
+  }
+
+  Future<void> _newStudent() async {
+    final groups = await _data;
+    if (!mounted) return;
+    if (groups.isEmpty) {
+      return showInfo(context, 'Crea prima una scuola dalla sezione "Scuole".');
+    }
+    final added = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            NewStudentScreen(schools: [for (final g in groups) g.school]),
+      ),
+    );
+    if (added == true) await _reload();
+  }
+
+  Future<void> _inviteActions(StudentInviteInfo inv, School school) async {
+    final session = context.read<Session>();
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            title: Text(inv.name),
+            subtitle: Text('${inv.email}\nCodice ${inv.code}'),
+            isThreeLine: true,
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_outlined),
+            title: const Text('Condividi su WhatsApp'),
+            onTap: () => Navigator.pop(ctx, 'whatsapp'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.copy),
+            title: const Text('Copia il messaggio con il link'),
+            onTap: () => Navigator.pop(ctx, 'copy'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.forward_to_inbox),
+            title: const Text('Rimanda l\'email'),
+            subtitle: const Text('Rinnova anche la scadenza del codice'),
+            onTap: () => Navigator.pop(ctx, 'resend'),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_outline,
+                color: Theme.of(ctx).colorScheme.error),
+            title: const Text('Annulla l\'invito'),
+            onTap: () => Navigator.pop(ctx, 'cancel'),
+          ),
+        ]),
+      ),
+    );
+    if (action == null || !mounted) return;
+    try {
+      switch (action) {
+        case 'whatsapp':
+          await shareOnWhatsApp(inv.shareText(school.name));
+        case 'copy':
+          await Clipboard.setData(
+              ClipboardData(text: inv.shareText(school.name)));
+          if (mounted) showInfo(context, 'Messaggio copiato');
+        case 'resend':
+          final r = await session.api.resendStudentInvite(inv.id);
+          if (mounted) {
+            await showNewStudentResult(context, r, school.name,
+                name: inv.name, email: inv.email);
+          }
+          await _reload();
+        case 'cancel':
+          if (await confirmDialog(context, 'Annullare l\'invito?',
+              'Il codice di ${inv.name} smetterà di funzionare.',
+              confirm: 'Annulla invito')) {
+            await session.api.cancelStudentInvite(inv.id);
+            await _reload();
+          }
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   /// Stato complessivo dei documenti: ❗ da fare, ⚠ da convalidare, ✓ a posto.
@@ -124,6 +213,11 @@ class _StudentsTabState extends State<StudentsTab> {
     if (session.coursesVersion != _version) _load();
     final theme = Theme.of(context);
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _newStudent,
+        icon: const Icon(Icons.person_add),
+        label: const Text('Nuovo studente'),
+      ),
       appBar: AppBar(
         title: const Text('Studenti'),
         bottom: PreferredSize(
@@ -155,19 +249,30 @@ class _StudentsTabState extends State<StudentsTab> {
                   icon: Icons.cloud_off, text: snap.error.toString());
             }
             final groups = snap.data!;
-            final total = groups.fold<int>(0, (n, g) => n + g.students.length);
+            final total = groups.fold<int>(
+                0, (n, g) => n + g.students.length + g.invites.length);
             if (total == 0) {
               return const EmptyState(
                 icon: Icons.groups_outlined,
                 text: 'Nessuno studente ancora.\n'
-                    'Gli studenti entrano con il codice di un corso.',
+                    'Tocca "Nuovo studente" per registrarne uno, oppure '
+                    'condividi il codice di un corso.',
               );
             }
             final showSchool = groups.length > 1;
             final children = <Widget>[_filters(groups)];
             for (final g in groups) {
               final list = g.students.where(_matches).toList();
-              if (list.isEmpty) continue;
+              final q = _query.trim().toLowerCase();
+              final invites = _filter == _Filter.all
+                  ? g.invites
+                      .where((i) =>
+                          q.isEmpty ||
+                          i.name.toLowerCase().contains(q) ||
+                          i.email.toLowerCase().contains(q))
+                      .toList()
+                  : <StudentInviteInfo>[];
+              if (list.isEmpty && invites.isEmpty) continue;
               if (showSchool) {
                 children.add(Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -222,6 +327,35 @@ class _StudentsTabState extends State<StudentsTab> {
                   },
                 ));
               }
+              if (invites.isNotEmpty) {
+                children.add(Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text('In attesa di registrazione · ${invites.length}',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(color: theme.colorScheme.outline)),
+                ));
+                for (final inv in invites) {
+                  children.add(ListTile(
+                    leading: const CircleAvatar(
+                        child: Icon(Icons.hourglass_top, size: 20)),
+                    title: Text(inv.name),
+                    subtitle: Text.rich(TextSpan(children: [
+                      TextSpan(text: '${inv.email}\n'),
+                      inv.expired
+                          ? TextSpan(
+                              text: 'Invito scaduto: rimandalo',
+                              style: TextStyle(color: Colors.red.shade600))
+                          : TextSpan(
+                              text: inv.emailSentAt != null
+                                  ? 'Email inviata · scade il ${formatDate(inv.expiresAt)}'
+                                  : 'Email non inviata · codice ${inv.code}'),
+                    ])),
+                    isThreeLine: true,
+                    trailing: const Icon(Icons.more_vert),
+                    onTap: () => _inviteActions(inv, g.school),
+                  ));
+                }
+              }
             }
             if (children.length == 1) {
               children.add(const Padding(
@@ -231,7 +365,7 @@ class _StudentsTabState extends State<StudentsTab> {
               ));
             }
             return ListView(
-                padding: const EdgeInsets.only(bottom: 24), children: children);
+                padding: const EdgeInsets.only(bottom: 96), children: children);
           },
         ),
       ),

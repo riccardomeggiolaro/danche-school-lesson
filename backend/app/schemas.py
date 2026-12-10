@@ -160,6 +160,48 @@ class SubscriptionIn(BaseModel):
     active_until: date | None = None
 
 
+class NewStudentIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    course_ids: list[int] = Field(min_length=1)
+    # Da che giorno vede le lezioni dei corsi (default: oggi).
+    visible_from: date | None = None
+    # Fine abbonamento (None = senza scadenza).
+    active_until: date | None = None
+
+
+class StudentInviteOut(BaseModel):
+    id: int
+    school_id: int
+    name: str
+    email: str
+    code: str
+    course_ids: list[int]
+    visible_from: date | None
+    active_until: date | None
+    expires_at: datetime
+    expired: bool
+    email_sent_at: datetime | None
+    # Link da condividere (es. su WhatsApp) se l'email non arriva.
+    link: str
+
+
+class NewStudentOut(BaseModel):
+    # "invited": invito creato; "enrolled": aveva già un account ed è stato iscritto.
+    status: Literal["invited", "enrolled"]
+    email_sent: bool
+    # Perché l'email non è partita (se email_sent è falso).
+    email_error: str | None = None
+    invite: StudentInviteOut | None = None
+
+
+class InviteLookupOut(BaseModel):
+    name: str
+    email: str
+    school_name: str
+    course_names: list[str]
+
+
 # --- documenti ----------------------------------------------------------
 
 class DocumentTypeIn(BaseModel):

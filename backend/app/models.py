@@ -62,6 +62,9 @@ class School(Base):
     document_types: Mapped[list["DocumentType"]] = relationship(
         back_populates="school", cascade="all, delete-orphan"
     )
+    student_invites: Mapped[list["StudentInvite"]] = relationship(
+        cascade="all, delete-orphan", overlaps="school"
+    )
 
 
 class Membership(Base):
@@ -208,6 +211,34 @@ class StudentDocument(Base):
 
     doc_type: Mapped[DocumentType] = relationship(back_populates="documents")
     user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+class StudentInvite(Base):
+    """Studente registrato dall'insegnante: completa l'iscrizione con il codice."""
+
+    __tablename__ = "student_invites"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    # Id dei corsi separati da virgola.
+    course_ids: Mapped[str] = mapped_column(String(1000), default="")
+    visible_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    active_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    school: Mapped[School] = relationship()
+
+    @property
+    def course_id_list(self) -> list[int]:
+        return [int(x) for x in self.course_ids.split(",") if x]
 
 
 def default_document_type(school_id: int) -> DocumentType:

@@ -50,6 +50,13 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
   iscritto al corso; quelle precedenti non compaiono. L'insegnante può cambiare la data per
   ogni studente e corso (scheda dello studente → "dal gg/mm/aaaa", oppure scheda Studenti del
   corso). Per chi era già iscritto vale la data in cui si era iscritto.
+- **Nuovo studente** (sezione **Studenti**, insegnanti e gestore): nome, email, corsi, da quando
+  vede le lezioni e abbonamento. Allo studente arriva un'email con un link e un codice: aprendo
+  il link trova la registrazione già compilata e sceglie solo la password (il codice vale
+  `INVITE_VALID_DAYS` giorni e solo con quell'email). Finché non si registra compare in
+  "In attesa di registrazione", da dove si può reinviare l'email, copiare il codice, mandarlo
+  su WhatsApp o annullare. Se l'email ha già un account, lo studente viene iscritto subito.
+  Senza email configurata l'invito si crea lo stesso e il codice si condivide a mano.
 - Dal corso, scheda **Studenti** → **Aggiungi studenti**: si scelgono con le spunte (anche
   "Seleziona tutti") gli studenti della scuola non ancora iscritti e si aggiungono insieme.
   Allo studente basta un solo codice corso per entrare nella scuola: gli altri corsi li assegna
@@ -138,6 +145,16 @@ Caddy ottiene da solo il certificato HTTPS. Su `https://<DOMAIN>` c'è la versio
 (comoda per gli insegnanti dal PC), le API sono su `https://<DOMAIN>/api` e la documentazione
 interattiva su `https://<DOMAIN>/docs`.
 
+### Email degli inviti (Gmail)
+
+1. Sull'account Google che spedisce le email attiva la **Verifica in due passaggi**.
+2. Account Google → Sicurezza → **Password per le app**: creane una (16 lettere).
+3. In `.env` metti `SMTP_USER=indirizzo@gmail.com`, `SMTP_PASSWORD=` la password per le app
+   (non la password normale) e `PUBLIC_URL=https://<DOMAIN>`, poi `docker compose up -d`.
+
+Gmail spedisce fino a circa 500 email al giorno; i messaggi possono finire nello spam,
+per questo l'app mostra sempre anche il codice da condividere.
+
 ### Primo utilizzo
 
 1. Nell'app accedi con `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`.
@@ -146,7 +163,8 @@ interattiva su `https://<DOMAIN>/docs`.
 3. L'insegnante si registra con il codice invito.
 4. L'insegnante (o il gestore) crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
    di iscrizione; poi aggiunge le lezioni con **Nuova lezione**.
-5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**).
+5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**), oppure
+   l'insegnante li registra da **Studenti** → **Nuovo studente** e arriva loro l'email.
 
 ## App mobile
 

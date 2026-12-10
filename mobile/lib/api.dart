@@ -166,6 +166,32 @@ class Api {
       (await get('/schools/$schoolId/courses') as List)
           .map((j) => Course.fromJson(j))
           .toList();
+  Future<NewStudentResult> newStudent(
+    int schoolId, {
+    required String name,
+    required String email,
+    required List<int> courseIds,
+    required DateTime visibleFrom,
+    DateTime? activeUntil,
+  }) async =>
+      NewStudentResult.fromJson(await post('/schools/$schoolId/students', {
+        'name': name,
+        'email': email,
+        'course_ids': courseIds,
+        'visible_from': apiDate(visibleFrom),
+        'active_until': activeUntil == null ? null : apiDate(activeUntil),
+      }));
+  Future<List<StudentInviteInfo>> studentInvites(int schoolId) async =>
+      (await get('/schools/$schoolId/student-invites') as List)
+          .map((j) => StudentInviteInfo.fromJson(j))
+          .toList();
+  Future<NewStudentResult> resendStudentInvite(int id) async =>
+      NewStudentResult.fromJson(await post('/student-invites/$id/resend'));
+  Future<void> cancelStudentInvite(int id) => delete('/student-invites/$id');
+  Future<InviteLookup> lookupInvite(String code) async =>
+      InviteLookup.fromJson(await get(
+          '/student-invites/lookup?code=${Uri.encodeQueryComponent(code)}'));
+
   Future<void> setVisibleFrom(int courseId, int userId, DateTime from) => put(
       '/courses/$courseId/students/$userId/visible-from',
       {'visible_from': apiDate(from)});

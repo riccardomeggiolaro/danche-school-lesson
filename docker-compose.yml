@@ -27,6 +27,13 @@ services:
       INVITE_VALID_DAYS: ${INVITE_VALID_DAYS:-14}
       MEDIA_DIR: /data/media
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Lezioni}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     volumes:
       - media:/data/media
 

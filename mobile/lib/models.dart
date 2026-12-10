@@ -280,3 +280,66 @@ class Playback {
         videoId = j['video_id'],
         originalUrl = j['original_url'];
 }
+
+/// Studente registrato dall'insegnante che non ha ancora completato l'iscrizione.
+class StudentInviteInfo {
+  final int id;
+  final int schoolId;
+  final String name;
+  final String email;
+  final String code;
+  final List<int> courseIds;
+  final DateTime expiresAt;
+  final bool expired;
+  final DateTime? emailSentAt;
+
+  /// Link da condividere se l'email non arriva.
+  final String link;
+  StudentInviteInfo.fromJson(Map<String, dynamic> j)
+      : id = j['id'],
+        schoolId = j['school_id'],
+        name = j['name'],
+        email = j['email'],
+        code = j['code'],
+        courseIds = [for (final c in j['course_ids'] as List) c as int],
+        expiresAt = DateTime.parse(j['expires_at']).toLocal(),
+        expired = j['expired'] ?? false,
+        emailSentAt = j['email_sent_at'] == null
+            ? null
+            : DateTime.parse(j['email_sent_at']).toLocal(),
+        link = j['link'];
+
+  /// Testo pronto da incollare su WhatsApp.
+  String shareText(String schoolName) =>
+      'Ciao $name, ti ho iscritto a $schoolName. Completa l\'iscrizione e '
+      'scegli la password da qui: $link\n'
+      'Oppure nell\'app Lezioni tocca "Registrati" e inserisci il codice $code '
+      'con l\'email $email.';
+}
+
+class NewStudentResult {
+  /// "invited" oppure "enrolled" (aveva già un account).
+  final String status;
+  final bool emailSent;
+  final String? emailError;
+  final StudentInviteInfo? invite;
+  NewStudentResult.fromJson(Map<String, dynamic> j)
+      : status = j['status'],
+        emailSent = j['email_sent'],
+        emailError = j['email_error'],
+        invite = j['invite'] == null
+            ? null
+            : StudentInviteInfo.fromJson(j['invite']);
+}
+
+class InviteLookup {
+  final String name;
+  final String email;
+  final String schoolName;
+  final List<String> courseNames;
+  InviteLookup.fromJson(Map<String, dynamic> j)
+      : name = j['name'],
+        email = j['email'],
+        schoolName = j['school_name'],
+        courseNames = [for (final c in j['course_names'] as List) c as String];
+}
