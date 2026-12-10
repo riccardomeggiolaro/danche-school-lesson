@@ -1,0 +1,173 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import get_db
+from ..deps import current_user, require_school_role, require_superadmin
+from ..models import Course, Enrollment, Invite, Membership, Role, School, User
+from ..schemas import InviteIn, InviteOut, MemberOut, RoleIn, SchoolIn, SchoolOut
+from ..security import random_code
+
+router = APIRouter(tags=["scuole"])
+
+
+def _school(db: Session, school_id: int) -> School:
+    school = db.get(School, school_id)
+    if school is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scuola non trovata")
+    return school
+
+
+@router.get("/schools", response_model=list[SchoolOut])
+def list_schools(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    q = select(School).order_by(School.name)
+    if not user.is_superadmin:
+        q = q.join(Membership).where(Membership.user_id == user.id)
+    return db.scalars(q).all()
+
+
+@router.post("/schools", response_model=SchoolOut, status_code=201)
+def create_school(
+    data: SchoolIn, _: User = Depends(require_superadmin), db: Session = Depends(get_db)
+):
+    school = School(name=data.name.strip())
+    db.add(school)
+    db.commit()
+    return school
+
+
+@router.patch("/schools/{school_id}", response_model=SchoolOut)
+def rename_school(
+    school_id: int, data: SchoolIn,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    school = _school(db, school_id)
+    require_school_role(db, user, school_id, Role.admin)
+    school.name = data.name.strip()
+    db.commit()
+    return school
+
+
+@router.delete("/schools/{school_id}", status_code=204)
+def delete_school(
+    school_id: int, _: User = Depends(require_superadmin), db: Session = Depends(get_db)
+):
+    db.delete(_school(db, school_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+# --- membri -------------------------------------------------------------
+
+@router.get("/schools/{school_id}/members", response_model=list[MemberOut])
+def list_members(school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _school(db, school_id)
+    require_school_role(db, user, school_id, Role.admin)
+    rows = db.execute(
+        select(User.id, User.name, User.email, Membership.role)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.school_id == school_id)
+        .order_by(Membership.role, User.name)
+    ).all()
+    return [MemberOut(user_id=r[0], name=r[1], email=r[2], role=r[3]) for r in rows]
+
+
+def _membership(db: Session, school_id: int, user_id: int) -> Membership:
+    m = db.scalar(
+        select(Membership).where(Membership.school_id == school_id, Membership.user_id == user_id)
+    )
+    if m is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Utente non presente nella scuola")
+    return m
+
+
+def _ensure_other_admin(db: Session, school_id: int, user_id: int) -> None:
+    admins = db.scalars(
+        select(Membership.user_id).where(
+            Membership.school_id == school_id, Membership.role == Role.admin
+        )
+    ).all()
+    if admins == [user_id]:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La scuola deve avere almeno un admin")
+
+
+@router.put("/schools/{school_id}/members/{user_id}", response_model=MemberOut)
+def change_role(
+    school_id: int, user_id: int, data: RoleIn,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    require_school_role(db, user, school_id, Role.admin)
+    m = _membership(db, school_id, user_id)
+    if m.role == Role.admin and data.role != Role.admin:
+        _ensure_other_admin(db, school_id, user_id)
+    m.role = data.role
+    db.commit()
+    return MemberOut(user_id=m.user.id, name=m.user.name, email=m.user.email, role=m.role)
+
+
+@router.delete("/schools/{school_id}/members/{user_id}", status_code=204)
+def remove_member(
+    school_id: int, user_id: int,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    require_school_role(db, user, school_id, Role.admin)
+    m = _membership(db, school_id, user_id)
+    if m.role == Role.admin:
+        _ensure_other_admin(db, school_id, user_id)
+    course_ids = select(Course.id).where(Course.school_id == school_id)
+    db.execute(
+        delete(Enrollment).where(
+            Enrollment.user_id == user_id, Enrollment.course_id.in_(course_ids)
+        )
+    )
+    db.delete(m)
+    db.commit()
+    return Response(status_code=204)
+
+
+# --- inviti -------------------------------------------------------------
+
+@router.get("/schools/{school_id}/invites", response_model=list[InviteOut])
+def list_invites(school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _school(db, school_id)
+    require_school_role(db, user, school_id, Role.admin)
+    return db.scalars(
+        select(Invite).where(Invite.school_id == school_id).order_by(Invite.created_at.desc())
+    ).all()
+
+
+@router.post("/schools/{school_id}/invites", response_model=InviteOut, status_code=201)
+def create_invite(
+    school_id: int, data: InviteIn,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    _school(db, school_id)
+    require_school_role(db, user, school_id, Role.admin)
+    while True:
+        code = random_code(10)
+        if not db.scalar(select(Invite.id).where(Invite.code == code)):
+            break
+    invite = Invite(
+        school_id=school_id,
+        role=data.role,
+        code=code,
+        note=data.note.strip(),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().invite_valid_days),
+    )
+    db.add(invite)
+    db.commit()
+    return invite
+
+
+@router.delete("/invites/{invite_id}", status_code=204)
+def revoke_invite(invite_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    invite = db.get(Invite, invite_id)
+    if invite is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invito non trovato")
+    require_school_role(db, user, invite.school_id, Role.admin)
+    db.delete(invite)
+    db.commit()
+    return Response(status_code=204)

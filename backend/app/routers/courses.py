@@ -1,0 +1,160 @@
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..deps import (
+    course_access,
+    current_user,
+    get_course,
+    require_course_staff,
+    require_school_role,
+    role_in_school,
+)
+from ..models import STAFF_ROLES, Course, Enrollment, Lesson, Membership, Role, School, User
+from ..schemas import CourseIn, CourseOut, CoursePatch, StudentOut
+from ..security import random_code
+
+router = APIRouter(tags=["corsi"])
+
+
+def _new_enroll_code(db: Session) -> str:
+    while True:
+        code = random_code(8)
+        if not db.scalar(select(Course.id).where(Course.enroll_code == code)):
+            return code
+
+
+def _out(db: Session, course: Course, role: Role) -> CourseOut:
+    count = db.scalar(select(func.count(Lesson.id)).where(Lesson.course_id == course.id)) or 0
+    return CourseOut(
+        id=course.id,
+        school_id=course.school_id,
+        school_name=course.school.name,
+        name=course.name,
+        description=course.description,
+        my_role=role,
+        lesson_count=count,
+        enroll_code=course.enroll_code if role in STAFF_ROLES else None,
+    )
+
+
+@router.get("/me/courses", response_model=list[CourseOut])
+def my_courses(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Tutti i corsi visibili all'utente, in tutte le sue scuole."""
+    out: list[CourseOut] = []
+    memberships = db.scalars(select(Membership).where(Membership.user_id == user.id)).all()
+    for m in memberships:
+        q = select(Course).where(Course.school_id == m.school_id)
+        if m.role == Role.student:
+            q = q.join(Enrollment).where(Enrollment.user_id == user.id)
+        for course in db.scalars(q.order_by(Course.name)):
+            out.append(_out(db, course, m.role))
+    out.sort(key=lambda c: (c.school_name.lower(), c.name.lower()))
+    return out
+
+
+@router.get("/schools/{school_id}/courses", response_model=list[CourseOut])
+def school_courses(school_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if db.get(School, school_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scuola non trovata")
+    role = require_school_role(db, user, school_id)
+    q = select(Course).where(Course.school_id == school_id)
+    if role == Role.student:
+        q = q.join(Enrollment).where(Enrollment.user_id == user.id)
+    return [_out(db, c, role) for c in db.scalars(q.order_by(Course.name))]
+
+
+@router.post("/schools/{school_id}/courses", response_model=CourseOut, status_code=201)
+def create_course(
+    school_id: int, data: CourseIn,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    if db.get(School, school_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scuola non trovata")
+    role = require_school_role(db, user, school_id, *STAFF_ROLES)
+    course = Course(
+        school_id=school_id,
+        name=data.name.strip(),
+        description=data.description.strip(),
+        enroll_code=_new_enroll_code(db),
+    )
+    db.add(course)
+    db.commit()
+    return _out(db, course, role)
+
+
+@router.get("/courses/{course_id}", response_model=CourseOut)
+def read_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    course = get_course(db, course_id)
+    return _out(db, course, course_access(db, user, course))
+
+
+@router.patch("/courses/{course_id}", response_model=CourseOut)
+def update_course(
+    course_id: int, data: CoursePatch,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    course = get_course(db, course_id)
+    role = require_course_staff(db, user, course)
+    if data.name is not None:
+        course.name = data.name.strip()
+    if data.description is not None:
+        course.description = data.description.strip()
+    db.commit()
+    return _out(db, course, role)
+
+
+@router.delete("/courses/{course_id}", status_code=204)
+def delete_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    course = get_course(db, course_id)
+    require_school_role(db, user, course.school_id, Role.admin)
+    db.delete(course)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/courses/{course_id}/regenerate-code", response_model=CourseOut)
+def regenerate_code(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Nuovo codice di iscrizione: il vecchio smette di funzionare (gli iscritti restano)."""
+    course = get_course(db, course_id)
+    role = require_course_staff(db, user, course)
+    course.enroll_code = _new_enroll_code(db)
+    db.commit()
+    return _out(db, course, role)
+
+
+@router.get("/courses/{course_id}/students", response_model=list[StudentOut])
+def list_students(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    course = get_course(db, course_id)
+    require_course_staff(db, user, course)
+    rows = db.execute(
+        select(User.id, User.name, User.email, Enrollment.created_at)
+        .join(Enrollment, Enrollment.user_id == User.id)
+        .where(Enrollment.course_id == course_id)
+        .order_by(User.name)
+    ).all()
+    return [StudentOut(user_id=r[0], name=r[1], email=r[2], enrolled_at=r[3]) for r in rows]
+
+
+@router.delete("/courses/{course_id}/students/{user_id}", status_code=204)
+def remove_student(
+    course_id: int, user_id: int,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+):
+    course = get_course(db, course_id)
+    if user_id != user.id:
+        require_course_staff(db, user, course)
+    enrollment = db.scalar(
+        select(Enrollment).where(Enrollment.course_id == course_id, Enrollment.user_id == user_id)
+    )
+    if enrollment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Studente non iscritto")
+    db.delete(enrollment)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/courses/{course_id}/enrollment", status_code=204)
+def leave_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return remove_student(course_id, user.id, user, db)
