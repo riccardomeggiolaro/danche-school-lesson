@@ -6,6 +6,8 @@
 #   ./prova.sh reset    ferma tutto e cancella i dati di prova
 #   ./prova.sh log      segue i log
 #   ./prova.sh stato    mostra lo stato dei servizi
+#   ./prova.sh email    imposta l'invio delle email (Gmail + password per le app)
+#   ./prova.sh prova-email [indirizzo]   manda un'email di prova
 #
 # Variabili facoltative (valgono al primo avvio, o dopo un reset, per l'account gestore):
 #   PORTA=8000  SUPERADMIN_EMAIL=gestore@prova.it  SUPERADMIN_PASSWORD=password123
@@ -81,6 +83,12 @@ riepilogo() {
   echo "  ${grassetto}Gestore${fine}   $EMAIL / $PASSWORD"
   echo "  ${grassetto}API docs${fine}  $web/docs"
   echo
+  if [ -n "$(leggi_env SMTP_USER)" ]; then
+    echo "  ${grassetto}Email${fine}     inviate da $(leggi_env SMTP_USER)"
+  else
+    echo "  ${grassetto}Email${fine}     non configurate: ./prova.sh email"
+  fi
+  echo
   echo "  Telefono e PC devono essere sulla stessa Wi-Fi."
   if command -v qrencode >/dev/null; then
     if [ -f download/lezioni.apk ]; then
@@ -89,6 +97,61 @@ riepilogo() {
     fi
   fi
   echo "  Per fermare: ./prova.sh ferma"
+}
+
+# Scrive (o sostituisce) una riga CHIAVE="valore" nel file .env, leggibile solo da te.
+imposta_env() {
+  local chiave=$1 valore=$2
+  touch .env; chmod 600 .env
+  grep -v "^$chiave=" .env > .env.nuovo || true
+  printf '%s="%s"\n' "$chiave" "$valore" >> .env.nuovo
+  mv .env.nuovo .env; chmod 600 .env
+}
+
+leggi_env() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+
+configura_email() {
+  echo "${grassetto}Invio delle email con Gmail${fine}"
+  echo "Serve la \"password per le app\" di Google (16 lettere), non la password normale:"
+  echo "  Account Google -> Sicurezza -> Verifica in due passaggi -> Password per le app"
+  echo
+  local utente password nome
+  read -rp "Indirizzo Gmail [$(leggi_env SMTP_USER)]: " utente
+  utente=${utente:-$(leggi_env SMTP_USER)}
+  [[ "$utente" == *@*.* ]] || errore "Indirizzo email non valido."
+  read -rsp "Password per le app (non si vede mentre scrivi; vuoto = tieni quella salvata): " password; echo
+  password=${password// /}
+  password=${password:-$(leggi_env SMTP_PASSWORD)}
+  [ -n "$password" ] || errore "Serve la password per le app."
+  [ ${#password} -eq 16 ] || avviso "La password per le app di solito ha 16 lettere: controlla."
+  read -rp "Nome del mittente [$(leggi_env MAIL_FROM_NAME || true)]: " nome
+  nome=${nome:-$(leggi_env MAIL_FROM_NAME)}
+  imposta_env SMTP_USER "$utente"
+  imposta_env SMTP_PASSWORD "$password"
+  [ -z "$nome" ] || imposta_env MAIL_FROM_NAME "$nome"
+  echo "${verde}✓ Salvato in .env${fine} (resta solo su questo PC, non va su GitHub)."
+  if docker info >/dev/null 2>&1 && [ -n "$(compose ps -q api 2>/dev/null)" ]; then
+    echo "Riavvio l'API con le nuove impostazioni..."
+    compose up -d api >/dev/null
+    attendi_server
+  fi
+  echo "Per provarla: ./prova.sh prova-email"
+}
+
+prova_email() {
+  controlla_docker
+  local a=${1:-$(leggi_env SMTP_USER)}
+  [ -n "$a" ] || errore "Prima imposta l'email con './prova.sh email'."
+  [ -n "$(compose ps -q api 2>/dev/null)" ] || errore "Il server non è avviato: './prova.sh'."
+  echo "Mando un'email di prova a $a..."
+  compose exec -T api python -c "
+import sys
+from app.mailer import MailError, send_mail
+try:
+    send_mail(sys.argv[1], 'Prova invio email', 'Funziona: l\'app può inviare le email agli studenti.')
+except MailError as e:
+    print('ERRORE:', e); sys.exit(1)
+print('ok')" "$a" && echo "${verde}✓ Email inviata: controlla la casella (anche lo spam).${fine}"
 }
 
 avvia() {
@@ -109,5 +172,7 @@ case "${1:-avvia}" in
   reset) controlla_docker; compose down -v; echo "Dati di prova cancellati." ;;
   log|logs) controlla_docker; compose logs -f --tail=100 ;;
   stato|status) controlla_docker; compose ps ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  email) configura_email ;;
+  prova-email) prova_email "${2:-}" ;;
+  *) sed -n '2,/^set /p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

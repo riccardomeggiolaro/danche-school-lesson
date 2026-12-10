@@ -171,6 +171,10 @@ interattiva su `https://<DOMAIN>/docs`.
 
 ### Email degli inviti (Gmail)
 
+Nella prova in rete locale basta `./prova.sh email`: chiede indirizzo Gmail, password per le app
+(non si vede mentre la scrivi) e nome del mittente, li salva in `.env` (leggibile solo da te) e
+riavvia l'API. Poi `./prova.sh prova-email` manda un'email di prova. Sul server vero:
+
 1. Sull'account Google che spedisce le email attiva la **Verifica in due passaggi**.
 2. Account Google → Sicurezza → **Password per le app**: creane una (16 lettere).
 3. In `.env` metti `SMTP_USER=indirizzo@gmail.com`, `SMTP_PASSWORD=` la password per le app
