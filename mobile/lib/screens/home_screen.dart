@@ -258,7 +258,10 @@ class ProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final me = session.me!;
-    final staff = me.isSuperadmin || me.staffOf.isNotEmpty;
+    // Solo gli insegnanti possono entrare in altre scuole o corsi:
+    // admin e gestore vedono già tutto, gli studenti usano "Iscriviti".
+    final canJoin =
+        !me.isSuperadmin && me.adminOf.isEmpty && me.staffOf.isNotEmpty;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Profilo')),
@@ -281,7 +284,7 @@ class ProfileTab extends StatelessWidget {
             subtitle: Text(roleLabel(m.role)),
           ),
         const Divider(),
-        if (staff) ...[
+        if (canJoin) ...[
           ListTile(
             leading: const Icon(Icons.vpn_key_outlined),
             title: const Text('Ho un invito da insegnante'),
