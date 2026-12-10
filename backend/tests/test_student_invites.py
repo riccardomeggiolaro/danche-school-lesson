@@ -95,3 +95,37 @@ def test_without_email_resend_and_cancel(client, login, register):
         "name": "Eva", "email": "eva@example.com", "course_ids": [course["id"]]}, headers=teacher)
     assert client.delete(f"/api/student-invites/{r.json()['invite']['id']}", headers=teacher).status_code == 204
     assert client.get(f"/api/schools/{school['id']}/student-invites", headers=teacher).json() == []
+
+
+def test_student_in_one_school_only(client, login, register, outbox):
+    school, root, teacher, course = setup_school(client, login, register)
+    other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
+    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    other_teacher = register("other@example.com", invite_code=inv["code"])
+    other_course = client.post(
+        f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=other_teacher).json()
+
+    student = register("s@example.com", course_code=course["enroll_code"])
+    # Codice di un corso di un'altra scuola: bloccato.
+    r = client.post("/api/courses/join", json={"code": other_course["enroll_code"]}, headers=student)
+    assert r.status_code == 400 and "un'altra scuola" in r.json()["detail"]
+    # Nuovo studente da un insegnante dell'altra scuola: bloccato.
+    r = client.post(f"/api/schools/{other['id']}/students", json={
+        "name": "S", "email": "s@example.com", "course_ids": [other_course["id"]]}, headers=other_teacher)
+    assert r.status_code == 400 and "un'altra scuola" in r.json()["detail"]
+    # Invito per email, usato da chi è già studente altrove: bloccato.
+    client.post(f"/api/schools/{other['id']}/students", json={
+        "name": "N", "email": "n@example.com", "course_ids": [other_course["id"]]}, headers=other_teacher)
+    code = outbox[-1][2].split("?invito=")[1].split()[0]
+    n = register("n@example.com", course_code=course["enroll_code"])
+    assert client.post("/api/courses/join", json={"code": code}, headers=n).status_code == 400
+    # Il gestore non può rendere studente chi lo è già altrove.
+    me = client.get("/api/me", headers=other_teacher).json()
+    r = client.put(f"/api/schools/{school['id']}/members/{me['id']}", json={"role": "student"}, headers=root)
+    assert r.status_code in (400, 404)
+    # Altri corsi della stessa scuola: ok.
+    jazz = client.post(f"/api/schools/{school['id']}/courses", json={"name": "Jazz"}, headers=teacher).json()
+    assert client.post("/api/courses/join", json={"code": jazz["enroll_code"]}, headers=student).status_code < 300
+    # Un insegnante può essere studente in un'altra scuola.
+    assert client.post("/api/courses/join", json={"code": course["enroll_code"]},
+                       headers=other_teacher).status_code < 300

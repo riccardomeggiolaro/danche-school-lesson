@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import current_user
+from ..deps import current_user, ensure_no_other_student_school
 from ..models import Course, Enrollment, Invite, Membership, Role, School, User
 from ..schemas import CodeIn, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
 from ..security import create_token, hash_password, normalize_code, verify_password
@@ -64,6 +64,10 @@ def enroll(db: Session, user: User, course: Course) -> None:
         )
     )
     if membership is None:
+        ensure_no_other_student_school(
+            db, user, course.school_id,
+            "Sei già iscritto a un'altra scuola: uno studente può stare in una sola scuola",
+        )
         db.add(Membership(user_id=user.id, school_id=course.school_id, role=Role.student))
     elif membership.role != Role.student:
         raise HTTPException(

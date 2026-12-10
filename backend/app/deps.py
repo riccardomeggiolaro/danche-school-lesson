@@ -98,3 +98,21 @@ def student_visible_from(db: Session, user: User, course_id: int):
             Enrollment.user_id == user.id, Enrollment.course_id == course_id
         )
     )
+
+
+OTHER_SCHOOL = "Questo studente è già iscritto a un'altra scuola"
+
+
+def ensure_no_other_student_school(
+    db: Session, user: User, school_id: int, detail: str = OTHER_SCHOOL
+) -> None:
+    """Uno studente appartiene a una sola scuola (come insegnante può stare anche altrove)."""
+    other = db.scalar(
+        select(Membership.id).where(
+            Membership.user_id == user.id,
+            Membership.role == Role.student,
+            Membership.school_id != school_id,
+        )
+    )
+    if other is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail)

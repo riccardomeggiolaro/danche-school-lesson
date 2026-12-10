@@ -24,7 +24,11 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
 - Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
-- Una persona può essere insegnante in una scuola e studente in un'altra.
+- Uno studente sta in **una sola scuola**: il codice di un corso di un'altra scuola, un invito
+  o "Nuovo studente" da un'altra scuola vengono rifiutati con il messaggio "già iscritto a
+  un'altra scuola". Nella sua scuola può seguire più corsi. Una persona può comunque essere
+  insegnante in una scuola e studente in un'altra. Chi prima di questa regola era studente in
+  più scuole resta com'è: lo sistema a mano il gestore.
 - L'admin è solo il gestore della piattaforma (i proprietari dell'app): non si possono creare
   admin di scuola né dall'app né con gli inviti. Gli admin di scuola di versioni precedenti
   diventano insegnanti al primo avvio.

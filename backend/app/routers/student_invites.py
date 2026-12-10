@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..deps import current_user, require_school_role
+from ..deps import current_user, ensure_no_other_student_school, require_school_role
 from ..mailer import MailError, send_mail
 from ..models import (
     STAFF_ROLES,
@@ -80,6 +80,7 @@ def enroll_student(
         select(Membership).where(Membership.user_id == user.id, Membership.school_id == school_id)
     )
     if m is None:
+        ensure_no_other_student_school(db, user, school_id)
         m = Membership(user_id=user.id, school_id=school_id, role=Role.student)
         db.add(m)
     elif m.role != Role.student:
