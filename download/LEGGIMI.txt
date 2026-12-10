@@ -1,0 +1,2 @@
+Metti qui lezioni.apk: ./prova.sh lo rende scaricabile dal telefono
+su http://<IP-del-PC>:8000/download/lezioni.apk

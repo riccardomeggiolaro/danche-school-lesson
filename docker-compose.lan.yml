@@ -1,0 +1,46 @@
+# Prova in rete locale, senza dominio né HTTPS. Si usa con ./prova.sh
+name: lezioni-prova
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lezioni
+      POSTGRES_USER: lezioni
+      POSTGRES_PASSWORD: prova
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lezioni"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://lezioni:prova@db:5432/lezioni
+      JWT_SECRET: solo-per-prova-in-locale
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-gestore@prova.it}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-password123}
+
+  web:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${PORTA:-8000}:80"
+    environment:
+      SITE_ADDRESS: ":80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./download:/download:ro
+
+volumes:
+  db:

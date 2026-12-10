@@ -16,7 +16,17 @@ class Session extends ChangeNotifier {
 
   bool get loggedIn => me != null;
 
+  String get serverUrl => api.baseUrl;
+
+  Future<void> setServerUrl(String url) async {
+    api.baseUrl = normalizeServerUrl(url);
+    await _storage.write(key: 'server', value: api.baseUrl);
+    notifyListeners();
+  }
+
   Future<void> restore() async {
+    final server = await _storage.read(key: 'server');
+    if (server != null && server.isNotEmpty) api.baseUrl = server;
     api.token = await _storage.read(key: 'token');
     if (api.token != null) {
       try {

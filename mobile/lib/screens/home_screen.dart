@@ -67,6 +67,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _openPlatform() async {
+    await Navigator.push(
+        context, MaterialPageRoute(builder: (_) => const PlatformScreen()));
+    if (mounted) _reload();
+  }
+
   Future<void> _newCourse(Membership school) async {
     final created = await Navigator.push<bool>(context,
         MaterialPageRoute(builder: (_) => CourseFormScreen(school: school)));
@@ -108,11 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 case 'invite':
                   _acceptInvite();
                 case 'platform':
-                  await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const PlatformScreen()));
-                  _reload();
+                  _openPlatform();
                 case 'logout':
                   session.logout();
                 default:
@@ -142,15 +144,20 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      floatingActionButton: me.staffOf.isEmpty
+      floatingActionButton: me.isSuperadmin && me.staffOf.isEmpty
           ? FloatingActionButton.extended(
-              onPressed: _joinCourse,
-              icon: const Icon(Icons.add),
-              label: const Text('Iscriviti'))
-          : FloatingActionButton.extended(
-              onPressed: () => _chooseSchoolForCourse(me.staffOf),
-              icon: const Icon(Icons.add),
-              label: const Text('Nuovo corso')),
+              onPressed: _openPlatform,
+              icon: const Icon(Icons.school),
+              label: const Text('Gestione scuole'))
+          : me.staffOf.isEmpty
+              ? FloatingActionButton.extended(
+                  onPressed: _joinCourse,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Iscriviti'))
+              : FloatingActionButton.extended(
+                  onPressed: () => _chooseSchoolForCourse(me.staffOf),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nuovo corso')),
       body: RefreshIndicator(
         onRefresh: _reload,
         child: FutureBuilder<List<Course>>(
@@ -167,9 +174,11 @@ class _HomeScreenState extends State<HomeScreen> {
             if (courses.isEmpty) {
               return EmptyState(
                 icon: Icons.video_library_outlined,
-                text: me.staffOf.isEmpty
-                    ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
-                    : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
+                text: me.isSuperadmin && me.staffOf.isEmpty
+                    ? 'Sei il gestore della piattaforma.\nCrea una scuola da "Gestione scuole" e invita il suo admin.'
+                    : me.staffOf.isEmpty
+                        ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
+                        : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
               );
             }
             final bySchool = <String, List<Course>>{};

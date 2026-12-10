@@ -1,4 +1,21 @@
-{$DOMAIN} {
+{$SITE_ADDRESS} {
 	encode gzip
-	reverse_proxy api:8000
+
+	@api path /api/* /docs /docs/* /openapi.json
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	# File da scaricare (es. l'APK di prova in rete locale)
+	handle_path /download/* {
+		root * /download
+		file_server
+	}
+
+	# Versione web dell'app
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
 }

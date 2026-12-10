@@ -26,15 +26,17 @@ services:
       SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD}
       INVITE_VALID_DAYS: ${INVITE_VALID_DAYS:-14}
 
-  caddy:
-    image: caddy:2-alpine
+  web:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile.web
     restart: unless-stopped
     depends_on: [api]
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:?imposta DOMAIN in .env}
+      SITE_ADDRESS: ${DOMAIN:?imposta DOMAIN in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

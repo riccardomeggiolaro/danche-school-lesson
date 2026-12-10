@@ -20,7 +20,21 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _teacherInvite = false;
   bool _busy = false;
 
+  Future<void> _editServer() async {
+    final session = context.read<Session>();
+    final url = await askText(context,
+        title: 'Indirizzo del server',
+        label: 'Es. 192.168.1.20:8000 oppure https://lezioni.miodominio.it',
+        initial: session.serverUrl,
+        confirm: 'Salva');
+    if (url != null && url.isNotEmpty) await session.setServerUrl(url);
+  }
+
   Future<void> _submit() async {
+    if (context.read<Session>().serverUrl.isEmpty) {
+      await _editServer();
+      if (!mounted || context.read<Session>().serverUrl.isEmpty) return;
+    }
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
     final session = context.read<Session>();
@@ -46,6 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final server = context.watch<Session>().serverUrl;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -132,6 +147,17 @@ class _LoginScreenState extends State<LoginScreen> {
                               width: 20,
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : Text(_register ? 'Crea account' : 'Entra'),
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton.icon(
+                      onPressed: _busy ? null : _editServer,
+                      icon: const Icon(Icons.dns_outlined, size: 18),
+                      label: Text(
+                        server.isEmpty
+                            ? 'Imposta il server'
+                            : 'Server: $server',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),

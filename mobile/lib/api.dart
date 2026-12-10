@@ -1,13 +1,30 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import 'models.dart';
 
-/// Indirizzo del backend: `flutter run --dart-define=API_URL=https://lezioni.tuodominio.it`
-const apiUrl =
-    String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000');
+/// Indirizzo del server preimpostato:
+/// `flutter build apk --dart-define=API_URL=https://lezioni.tuodominio.it`.
+/// Nella versione web, se non è indicato, si usa l'indirizzo da cui è servita.
+String defaultServerUrl() {
+  const fromBuild = String.fromEnvironment('API_URL');
+  if (fromBuild.isNotEmpty) return fromBuild;
+  return kIsWeb ? Uri.base.origin : '';
+}
+
+/// Normalizza quello che scrive l'utente: "192.168.1.10:8000" -> "http://192.168.1.10:8000".
+String normalizeServerUrl(String input) {
+  var s = input.trim();
+  if (s.isEmpty) return s;
+  if (!s.contains('://')) s = 'http://$s';
+  while (s.endsWith('/')) {
+    s = s.substring(0, s.length - 1);
+  }
+  return s;
+}
 
 class ApiException implements Exception {
   final int status;
@@ -18,11 +35,12 @@ class ApiException implements Exception {
 }
 
 class Api {
+  String baseUrl = defaultServerUrl();
   String? token;
   void Function()? onUnauthorized;
   final http.Client _http = http.Client();
 
-  Uri _uri(String path) => Uri.parse('$apiUrl/api$path');
+  Uri _uri(String path) => Uri.parse('$baseUrl/api$path');
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
@@ -30,6 +48,9 @@ class Api {
       };
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
+    if (baseUrl.isEmpty) {
+      throw ApiException(0, 'Imposta l\'indirizzo del server');
+    }
     final req = http.Request(method, _uri(path))..headers.addAll(_headers);
     if (body != null) req.body = jsonEncode(body);
     late http.Response res;
@@ -37,7 +58,7 @@ class Api {
       res = await http.Response.fromStream(
           await _http.send(req).timeout(const Duration(seconds: 20)));
     } catch (_) {
-      throw ApiException(0, 'Server non raggiungibile');
+      throw ApiException(0, 'Server non raggiungibile ($baseUrl)');
     }
     final text = utf8.decode(res.bodyBytes);
     final data = text.isEmpty ? null : jsonDecode(text);

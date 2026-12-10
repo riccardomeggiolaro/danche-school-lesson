@@ -44,6 +44,39 @@ dà il link solo a chi è iscritto al corso, ma chi intercetta il traffico del t
 ricavarlo. Per una protezione vera servono link firmati a scadenza (es. Bunny Stream, Cloudflare
 Stream), che si possono aggiungere in seguito.
 
+## Prova in rete locale (PC Linux + telefono Android)
+
+Serve un PC con Docker; il telefono deve essere sulla stessa Wi-Fi. Metti l'APK di prova in
+`download/lezioni.apk` (facoltativo, per scaricarlo dal telefono), poi:
+
+```bash
+./prova.sh
+```
+
+La prima volta scarica le immagini e compila la versione web (qualche minuto). Alla fine stampa:
+
+- l'indirizzo per il **PC** (`http://localhost:8000`, è l'app in versione web);
+- l'indirizzo da scrivere nell'app sul **telefono** (tocca **Server** nella schermata di accesso),
+  es. `192.168.1.20:8000`;
+- il link per scaricare l'APK dal telefono e le credenziali del **gestore**
+  (`gestore@prova.it` / `password123`, cambiabili con `SUPERADMIN_EMAIL` e `SUPERADMIN_PASSWORD`
+  prima del primo avvio).
+
+Altri comandi: `./prova.sh ferma`, `./prova.sh reset` (cancella i dati di prova),
+`./prova.sh log`, `./prova.sh stato`. Porta diversa: `PORTA=9000 ./prova.sh`.
+
+Se il telefono non si collega, lo script segnala se il firewall blocca la porta
+(es. `sudo ufw allow 8000/tcp`). Per un video di prova serve un link https diretto a un `.mp4`.
+
+L'APK di prova si compila con:
+
+```bash
+flutter build apk --release --android-project-arg=cleartext=true
+```
+
+`cleartext=true` permette all'app di parlare in `http` con il PC: per l'APK definitivo, che parla
+in `https` con il server vero, si omette.
+
 ## Avvio del server
 
 Requisiti: una VPS con Docker, un nome DNS che punta alla VPS, porte 80 e 443 aperte.
@@ -58,8 +91,9 @@ Modifica `.env` (dominio, password del database, `JWT_SECRET`, credenziali del g
 docker compose up -d --build
 ```
 
-Caddy ottiene da solo il certificato HTTPS. Le API sono su `https://<DOMAIN>/api`, la
-documentazione interattiva su `https://<DOMAIN>/docs`.
+Caddy ottiene da solo il certificato HTTPS. Su `https://<DOMAIN>` c'è la versione web dell'app
+(comoda per gli insegnanti dal PC), le API sono su `https://<DOMAIN>/api` e la documentazione
+interattiva su `https://<DOMAIN>/docs`.
 
 ### Primo utilizzo
 
@@ -82,13 +116,15 @@ cd mobile
 flutter pub get
 ```
 
-Su emulatore Android con il backend in locale (`http://10.0.2.2:8000` è il default):
+L'indirizzo del server si imposta dalla schermata di accesso (**Server**), oppure si fissa in
+compilazione con `API_URL`. Su emulatore Android con il backend sul PC l'indirizzo è
+`10.0.2.2:8000`.
 
 ```bash
 flutter run
 ```
 
-Contro il server vero:
+Con il server già impostato:
 
 ```bash
 flutter run --dart-define=API_URL=https://lezioni.tuodominio.it
