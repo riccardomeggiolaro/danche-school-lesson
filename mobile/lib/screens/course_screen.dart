@@ -134,8 +134,7 @@ class _CourseScreenState extends State<CourseScreen> {
         const PopupMenuItem(value: 'edit', child: Text('Modifica corso')),
         const PopupMenuItem(
             value: 'code', child: Text('Rigenera codice iscrizione')),
-        if (c.myRole == Role.admin)
-          const PopupMenuItem(value: 'delete', child: Text('Elimina corso')),
+        const PopupMenuItem(value: 'delete', child: Text('Elimina corso')),
       ],
     );
 

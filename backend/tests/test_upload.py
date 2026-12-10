@@ -78,8 +78,15 @@ def test_delete_lesson_removes_file(client, login, register):
     with SessionLocal() as db:
         name = db.get(Lesson, lesson["id"]).video_file
     assert os.path.exists(video_path(name))
-    assert client.delete(f"/api/courses/{course['id']}", headers=teacher).status_code == 403
     assert client.delete(f"/api/lessons/{lesson['id']}", headers=teacher).status_code == 204
+    assert not os.path.exists(video_path(name))
+    # Eliminando il corso spariscono anche i suoi file.
+    lesson = new_upload_lesson(client, teacher, course["id"])
+    client.put(f"/api/lessons/{lesson['id']}/video", params={"filename": "b.mp4"},
+               content=DATA, headers=teacher)
+    with SessionLocal() as db:
+        name = db.get(Lesson, lesson["id"]).video_file
+    assert client.delete(f"/api/courses/{course['id']}", headers=teacher).status_code == 204
     assert not os.path.exists(video_path(name))
 
 

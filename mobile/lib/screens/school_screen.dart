@@ -8,7 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../widgets/ui.dart';
 
-/// Gestione della scuola per gli admin: membri e inviti per gli insegnanti.
+/// Gestione di una scuola per il gestore: membri e inviti per gli insegnanti.
 class SchoolScreen extends StatefulWidget {
   final Membership membership;
   const SchoolScreen({super.key, required this.membership});
@@ -53,13 +53,13 @@ class _SchoolScreenState extends State<SchoolScreen> {
   }
 
   Future<void> _newInvite() async {
-    final result = await showDialog<(Role, String)>(
-      context: context,
-      builder: (ctx) => _InviteDialog(),
-    );
-    if (result == null) return;
+    final note = await askText(context,
+        title: 'Invita un insegnante',
+        label: 'Per chi è? (promemoria, facoltativo)',
+        confirm: 'Crea codice');
+    if (note == null) return;
     await _run(() async {
-      final inv = await _api.createInvite(_schoolId, result.$1, result.$2);
+      final inv = await _api.createInvite(_schoolId, note);
       if (mounted) _showCode(inv);
     });
   }
@@ -158,7 +158,7 @@ class _SchoolScreenState extends State<SchoolScreen> {
                             }
                           },
                           itemBuilder: (_) => [
-                            for (final r in Role.values)
+                            for (final r in [Role.teacher, Role.student])
                               if (r != m.role)
                                 PopupMenuItem(
                                     value: r.name,
@@ -174,43 +174,4 @@ class _SchoolScreenState extends State<SchoolScreen> {
             ),
     );
   }
-}
-
-class _InviteDialog extends StatefulWidget {
-  @override
-  State<_InviteDialog> createState() => _InviteDialogState();
-}
-
-class _InviteDialogState extends State<_InviteDialog> {
-  Role _role = Role.teacher;
-  final _note = TextEditingController();
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Nuovo invito'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          SegmentedButton<Role>(
-            segments: const [
-              ButtonSegment(value: Role.teacher, label: Text('Insegnante')),
-              ButtonSegment(value: Role.admin, label: Text('Admin')),
-            ],
-            selected: {_role},
-            onSelectionChanged: (s) => setState(() => _role = s.first),
-          ),
-          TextField(
-            controller: _note,
-            decoration:
-                const InputDecoration(labelText: 'Per chi è? (promemoria)'),
-          ),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Annulla')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, (_role, _note.text.trim())),
-            child: const Text('Crea codice'),
-          ),
-        ],
-      );
 }

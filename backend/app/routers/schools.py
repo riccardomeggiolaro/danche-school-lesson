@@ -43,10 +43,9 @@ def create_school(
 @router.patch("/schools/{school_id}", response_model=SchoolOut)
 def rename_school(
     school_id: int, data: SchoolIn,
-    user: User = Depends(current_user), db: Session = Depends(get_db),
+    _: User = Depends(require_superadmin), db: Session = Depends(get_db),
 ):
     school = _school(db, school_id)
-    require_school_role(db, user, school_id, Role.admin)
     school.name = data.name.strip()
     db.commit()
     return school
@@ -90,16 +89,6 @@ def _membership(db: Session, school_id: int, user_id: int) -> Membership:
     return m
 
 
-def _ensure_other_admin(db: Session, school_id: int, user_id: int) -> None:
-    admins = db.scalars(
-        select(Membership.user_id).where(
-            Membership.school_id == school_id, Membership.role == Role.admin
-        )
-    ).all()
-    if admins == [user_id]:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La scuola deve avere almeno un admin")
-
-
 @router.put("/schools/{school_id}/members/{user_id}", response_model=MemberOut)
 def change_role(
     school_id: int, user_id: int, data: RoleIn,
@@ -107,8 +96,6 @@ def change_role(
 ):
     require_school_role(db, user, school_id, Role.admin)
     m = _membership(db, school_id, user_id)
-    if m.role == Role.admin and data.role != Role.admin:
-        _ensure_other_admin(db, school_id, user_id)
     m.role = data.role
     db.commit()
     return MemberOut(user_id=m.user.id, name=m.user.name, email=m.user.email, role=m.role)
@@ -121,8 +108,6 @@ def remove_member(
 ):
     require_school_role(db, user, school_id, Role.admin)
     m = _membership(db, school_id, user_id)
-    if m.role == Role.admin:
-        _ensure_other_admin(db, school_id, user_id)
     course_ids = select(Course.id).where(Course.school_id == school_id)
     db.execute(
         delete(Enrollment).where(

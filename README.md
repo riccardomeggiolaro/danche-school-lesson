@@ -18,19 +18,23 @@ App mobile (iOS e Android) per rivedere le lezioni video dei corsi di più scuol
 
 | Chi | Come entra | Cosa fa |
 |---|---|---|
-| Gestore piattaforma | account da `.env` (`SUPERADMIN_*`) | crea le scuole e l'invito per il loro admin |
-| Admin di scuola | codice invito (ruolo admin) | invita insegnanti/admin, gestisce membri e corsi |
+| Gestore piattaforma (admin) | account da `.env` (`SUPERADMIN_*`) | crea, rinomina ed elimina le scuole, invita gli insegnanti, gestisce membri e corsi di tutte le scuole |
 | Insegnante | codice invito (ruolo insegnante) | crea corsi, aggiunge/modifica lezioni, vede e rimuove gli iscritti |
 | Studente | codice del corso | vede solo i corsi a cui è iscritto |
 
 - Il codice invito è **monouso** e scade dopo `INVITE_VALID_DAYS` giorni (default 14).
 - Il codice del corso si può **rigenerare**: il vecchio smette di funzionare, gli iscritti restano.
 - Una persona può essere insegnante in una scuola e studente in un'altra.
-- Menu in basso: **Corsi** e **Profilo** per tutti, **Scuola** per gli admin (**Scuole** per il
-  gestore). "Ho un invito da insegnante" nel Profilo compare solo a insegnanti e admin, per
-  entrare in un'altra scuola; uno studente che diventa insegnante lo promuove l'admin dalla
-  sezione Scuola. Gli studenti non possono lasciare un corso da soli: li rimuove l'insegnante.
-- Admin e insegnanti di una scuola gestiscono le lezioni di tutti i corsi di quella scuola.
+- L'admin è solo il gestore della piattaforma (i proprietari dell'app): non si possono creare
+  admin di scuola né dall'app né con gli inviti. Gli admin di scuola di versioni precedenti
+  diventano insegnanti al primo avvio.
+- Menu in basso: **Corsi** e **Profilo** per tutti, **Scuole** solo per il gestore. Nei Corsi il
+  gestore vede tutte le scuole, anche quelle senza corsi, con i loro corsi.
+- "Ho un invito da insegnante" nel Profilo compare solo agli insegnanti, per entrare in un'altra
+  scuola; uno studente che diventa insegnante lo promuove il gestore da **Scuole**. Gli studenti
+  non possono lasciare un corso da soli: li rimuove l'insegnante.
+- Gli insegnanti di una scuola gestiscono (ed eliminano) tutti i corsi di quella scuola.
+- Eliminare una scuola chiede di riscriverne il nome: cancella corsi, lezioni e video caricati.
 
 ## I video
 
@@ -110,11 +114,10 @@ interattiva su `https://<DOMAIN>/docs`.
 ### Primo utilizzo
 
 1. Nell'app accedi con `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`.
-2. Sezione **Scuole** (menu in basso) → **Nuova scuola**, apri la scuola → **Invita insegnante**
-   → ruolo **Admin**: dai il codice al responsabile della scuola.
-3. L'admin si registra con "Ho un invito da insegnante" e dalla sezione **Scuola** invita gli
-   insegnanti.
-4. L'insegnante crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
+2. Sezione **Scuole** (menu in basso) → **Nuova scuola**, apri la scuola → **Invita insegnante**:
+   dai il codice all'insegnante (dai tre puntini della scuola puoi rinominarla o eliminarla).
+3. L'insegnante si registra con il codice invito.
+4. L'insegnante (o il gestore) crea un corso (**Nuovo corso**), apre la scheda **Studenti** e condivide il codice
    di iscrizione; poi aggiunge le lezioni con **Nuova lezione**.
 5. Gli studenti si registrano inserendo il codice del corso (o dopo, con **Iscriviti**).
 
@@ -180,6 +183,6 @@ cambierà conviene introdurre Alembic per le migrazioni.
 
 - I video caricati non vengono ricompressi: conviene caricarli già in mp4 (H.264) a una
   risoluzione ragionevole.
-- Nessun recupero password via email (l'admin può rimuovere e reinvitare).
+- Nessun recupero password via email (il gestore può rimuovere e reinvitare).
 - Nessun limite ai tentativi di login.
 - Nessuna notifica push per le nuove lezioni.

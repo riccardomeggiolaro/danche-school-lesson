@@ -47,6 +47,11 @@ def _out(db: Session, course: Course, role: Role) -> CourseOut:
 def my_courses(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Tutti i corsi visibili all'utente, in tutte le sue scuole."""
     out: list[CourseOut] = []
+    if user.is_superadmin:
+        for course in db.scalars(select(Course)):
+            out.append(_out(db, course, Role.admin))
+        out.sort(key=lambda c: (c.school_name.lower(), c.name.lower()))
+        return out
     memberships = db.scalars(select(Membership).where(Membership.user_id == user.id)).all()
     for m in memberships:
         q = select(Course).where(Course.school_id == m.school_id)
@@ -112,7 +117,7 @@ def update_course(
 @router.delete("/courses/{course_id}", status_code=204)
 def delete_course(course_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     course = get_course(db, course_id)
-    require_school_role(db, user, course.school_id, Role.admin)
+    require_course_staff(db, user, course)
     files = db.scalars(select(Lesson.video_file).where(Lesson.course_id == course.id)).all()
     db.delete(course)
     db.commit()

@@ -6,10 +6,9 @@ import '../session.dart';
 import '../widgets/ui.dart';
 import 'course_screen.dart';
 import 'platform_screen.dart';
-import 'school_screen.dart';
 
 /// Schermata principale con il menu in basso. Le voci dipendono dal ruolo:
-/// Corsi per tutti, Scuola per gli admin (Scuole per il gestore), Profilo.
+/// Corsi per tutti, Scuole solo per il gestore della piattaforma, Profilo.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -22,7 +21,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final me = context.watch<Session>().me!;
-    final showSchool = me.isSuperadmin || me.adminOf.isNotEmpty;
     final tabs = <(NavigationDestination, Widget)>[
       (
         const NavigationDestination(
@@ -31,13 +29,13 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Corsi'),
         const CoursesTab(),
       ),
-      if (showSchool)
+      if (me.isSuperadmin)
         (
-          NavigationDestination(
-              icon: const Icon(Icons.school_outlined),
-              selectedIcon: const Icon(Icons.school),
-              label: me.isSuperadmin ? 'Scuole' : 'Scuola'),
-          me.isSuperadmin ? const PlatformScreen() : const SchoolTab(),
+          const NavigationDestination(
+              icon: Icon(Icons.school_outlined),
+              selectedIcon: Icon(Icons.school),
+              label: 'Scuole'),
+          const PlatformScreen(),
         ),
       (
         const NavigationDestination(
@@ -71,7 +69,7 @@ class CoursesTab extends StatefulWidget {
 }
 
 class _CoursesTabState extends State<CoursesTab> {
-  late Future<List<Course>> _courses;
+  late Future<(List<Course>, List<School>)> _data;
   late int _version;
 
   @override
@@ -80,16 +78,24 @@ class _CoursesTabState extends State<CoursesTab> {
     _load();
   }
 
+  /// Corsi visibili e, per il gestore, tutte le scuole (anche quelle vuote).
+  static Future<(List<Course>, List<School>)> _fetch(Session session) async {
+    final courses = session.api.myCourses();
+    final schools =
+        session.me!.isSuperadmin ? await session.api.schools() : <School>[];
+    return (await courses, schools);
+  }
+
   void _load() {
     final session = context.read<Session>();
     _version = session.coursesVersion;
-    _courses = session.api.myCourses();
+    _data = _fetch(session);
   }
 
   Future<void> _reload() async {
     final session = context.read<Session>();
     setState(_load);
-    await Future.wait([_courses, session.refresh()]);
+    await Future.wait([_data, session.refresh()]);
   }
 
   Future<void> _joinCourse() async {
@@ -102,14 +108,32 @@ class _CoursesTabState extends State<CoursesTab> {
     if (created == true) await _reload();
   }
 
-  Future<void> _chooseSchoolForCourse(List<Membership> staffOf) async {
-    if (staffOf.length == 1) return _newCourse(staffOf.first);
+  /// Le scuole in cui l'utente può creare corsi: tutte per il gestore.
+  Future<List<Membership>> _creatableSchools() async {
+    final me = context.read<Session>().me!;
+    if (!me.isSuperadmin) return me.staffOf;
+    final (_, schools) = await _data;
+    return [
+      for (final s in schools)
+        Membership.fromJson(
+            {'school_id': s.id, 'school_name': s.name, 'role': 'admin'})
+    ];
+  }
+
+  Future<void> _chooseSchoolForCourse() async {
+    final options = await _creatableSchools();
+    if (!mounted) return;
+    if (options.isEmpty) {
+      return showInfo(context, 'Crea prima una scuola dalla sezione "Scuole".');
+    }
+    if (options.length == 1) return _newCourse(options.first);
     final school = await showModalBottomSheet<Membership>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
           const ListTile(title: Text('In quale scuola?')),
-          for (final m in staffOf)
+          for (final m in options)
             ListTile(
               leading: const Icon(Icons.school),
               title: Text(m.schoolName),
@@ -121,29 +145,43 @@ class _CoursesTabState extends State<CoursesTab> {
     if (school != null) await _newCourse(school);
   }
 
+  Widget _courseTile(Course c) => ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.video_library)),
+        title: Text(c.name),
+        subtitle:
+            Text('${c.lessonCount} lezion${c.lessonCount == 1 ? 'e' : 'i'}'
+                '${c.myRole == Role.teacher ? ' · Insegnante' : ''}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          await Navigator.push(context,
+              MaterialPageRoute(builder: (_) => CourseScreen(courseId: c.id)));
+          _reload();
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     if (session.coursesVersion != _version) _load();
     final me = session.me!;
-    final student = me.staffOf.isEmpty;
+    final owner = me.isSuperadmin;
+    final student = !owner && me.staffOf.isEmpty;
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('I miei corsi')),
-      floatingActionButton: me.isSuperadmin && student
-          ? null
-          : student
-              ? FloatingActionButton.extended(
-                  onPressed: _joinCourse,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Iscriviti'))
-              : FloatingActionButton.extended(
-                  onPressed: () => _chooseSchoolForCourse(me.staffOf),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nuovo corso')),
+      appBar: AppBar(title: Text(owner ? 'Tutti i corsi' : 'I miei corsi')),
+      floatingActionButton: student
+          ? FloatingActionButton.extended(
+              onPressed: _joinCourse,
+              icon: const Icon(Icons.add),
+              label: const Text('Iscriviti'))
+          : FloatingActionButton.extended(
+              onPressed: _chooseSchoolForCourse,
+              icon: const Icon(Icons.add),
+              label: const Text('Nuovo corso')),
       body: RefreshIndicator(
         onRefresh: _reload,
-        child: FutureBuilder<List<Course>>(
-          future: _courses,
+        child: FutureBuilder<(List<Course>, List<School>)>(
+          future: _data,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
@@ -152,82 +190,53 @@ class _CoursesTabState extends State<CoursesTab> {
               return EmptyState(
                   icon: Icons.cloud_off, text: snap.error.toString());
             }
-            final courses = snap.data!;
-            if (courses.isEmpty) {
+            final (courses, schools) = snap.data!;
+            // Gruppi per scuola: il gestore vede anche le scuole senza corsi.
+            final groups = <int, (String, List<Course>)>{
+              for (final s in schools) s.id: (s.name, <Course>[]),
+            };
+            for (final c in courses) {
+              groups
+                  .putIfAbsent(c.schoolId, () => (c.schoolName, []))
+                  .$2
+                  .add(c);
+            }
+            if (groups.isEmpty) {
               return EmptyState(
-                icon: Icons.video_library_outlined,
-                text: me.isSuperadmin && student
-                    ? 'Sei il gestore della piattaforma.\nCrea una scuola dalla sezione "Scuole" e invita il suo admin.'
+                icon: owner ? Icons.school : Icons.video_library_outlined,
+                text: owner
+                    ? 'Nessuna scuola ancora.\nCreane una dalla sezione "Scuole".'
                     : student
                         ? 'Non sei ancora iscritto a nessun corso.\nChiedi il codice al tuo insegnante e tocca "Iscriviti".'
                         : 'Nessun corso ancora. Creane uno con "Nuovo corso".',
               );
             }
-            final bySchool = <String, List<Course>>{};
-            for (final c in courses) {
-              bySchool.putIfAbsent(c.schoolName, () => []).add(c);
-            }
+            final sorted = groups.values.toList()
+              ..sort(
+                  (a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
             return ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
-                for (final entry in bySchool.entries) ...[
+                for (final (name, list) in sorted) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text(entry.key,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: Theme.of(context).colorScheme.primary)),
+                    child: Text(name,
+                        style: theme.textTheme.titleSmall
+                            ?.copyWith(color: theme.colorScheme.primary)),
                   ),
-                  for (final c in entry.value)
+                  if (list.isEmpty)
                     ListTile(
-                      leading:
-                          const CircleAvatar(child: Icon(Icons.video_library)),
-                      title: Text(c.name),
-                      subtitle: Text(
-                          '${c.lessonCount} lezion${c.lessonCount == 1 ? 'e' : 'i'}'
-                          '${isStaff(c.myRole) ? ' · ${roleLabel(c.myRole)}' : ''}'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () async {
-                        await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => CourseScreen(courseId: c.id)));
-                        _reload();
-                      },
+                      dense: true,
+                      title: Text('Nessun corso',
+                          style: TextStyle(color: theme.colorScheme.outline)),
                     ),
+                  for (final c in list) _courseTile(c),
                 ],
               ],
             );
           },
         ),
       ),
-    );
-  }
-}
-
-/// Sezione "Scuola" per gli admin: la gestione della scuola, o l'elenco se
-/// sono admin di più scuole.
-class SchoolTab extends StatelessWidget {
-  const SchoolTab({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final schools = context.watch<Session>().me!.adminOf;
-    if (schools.length == 1) {
-      return SchoolScreen(
-          key: ValueKey(schools.first.schoolId), membership: schools.first);
-    }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Le mie scuole')),
-      body: ListView(children: [
-        for (final m in schools)
-          ListTile(
-            leading: const Icon(Icons.school),
-            title: Text(m.schoolName),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => SchoolScreen(membership: m))),
-          ),
-      ]),
     );
   }
 }
@@ -259,9 +268,8 @@ class ProfileTab extends StatelessWidget {
     final session = context.watch<Session>();
     final me = session.me!;
     // Solo gli insegnanti possono entrare in altre scuole o corsi:
-    // admin e gestore vedono già tutto, gli studenti usano "Iscriviti".
-    final canJoin =
-        !me.isSuperadmin && me.adminOf.isEmpty && me.staffOf.isNotEmpty;
+    // il gestore vede già tutto, gli studenti usano "Iscriviti".
+    final canJoin = !me.isSuperadmin && me.staffOf.isNotEmpty;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Profilo')),

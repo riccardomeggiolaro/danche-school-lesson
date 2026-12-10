@@ -116,6 +116,9 @@ class Api {
       (await get('/schools') as List).map((j) => School.fromJson(j)).toList();
   Future<School> createSchool(String name) async =>
       School.fromJson(await post('/schools', {'name': name}));
+  Future<School> renameSchool(int id, String name) async =>
+      School.fromJson(await patch('/schools/$id', {'name': name}));
+  Future<void> deleteSchool(int id) => delete('/schools/$id');
   Future<List<Member>> members(int schoolId) async =>
       (await get('/schools/$schoolId/members') as List)
           .map((j) => Member.fromJson(j))
@@ -128,9 +131,9 @@ class Api {
       (await get('/schools/$schoolId/invites') as List)
           .map((j) => Invite.fromJson(j))
           .toList();
-  Future<Invite> createInvite(int schoolId, Role role, String note) async =>
+  Future<Invite> createInvite(int schoolId, String note) async =>
       Invite.fromJson(await post(
-          '/schools/$schoolId/invites', {'role': role.name, 'note': note}));
+          '/schools/$schoolId/invites', {'role': 'teacher', 'note': note}));
   Future<void> revokeInvite(int id) => delete('/invites/$id');
 
   // --- corsi

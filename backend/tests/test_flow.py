@@ -4,18 +4,14 @@ VIDEO = "https://cdn.example.com/lezioni/lezione-1.mp4?token=abc"
 def setup_school(client, login, register):
     root = login("root@example.com", "rootpassword")
     school = client.post("/api/schools", json={"name": "Scuola Danza"}, headers=root).json()
-    inv = client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "admin"}, headers=root
-    ).json()
-    admin = register("admin@example.com", invite_code=inv["code"].lower())
     inv_t = client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=admin
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
     ).json()
-    teacher = register("teacher@example.com", invite_code=inv_t["code"])
+    teacher = register("teacher@example.com", invite_code=inv_t["code"].lower())
     course = client.post(
         f"/api/schools/{school['id']}/courses", json={"name": "Hip hop"}, headers=teacher
     ).json()
-    return school, admin, teacher, course
+    return school, root, teacher, course
 
 
 def test_full_flow(client, login, register):
@@ -111,13 +107,38 @@ def test_video_url_validation(client, login, register):
         assert play["kind"] == kind and play["original_url"] == url
 
 
-def test_last_admin_protected(client, login, register):
-    school, admin, teacher, course = setup_school(client, login, register)
-    me = client.get("/api/me", headers=admin).json()
-    r = client.put(
-        f"/api/schools/{school['id']}/members/{me['id']}", json={"role": "teacher"}, headers=admin
-    )
-    assert r.status_code == 400
+def test_no_school_admins(client, login, register):
+    school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
+    r = client.post(f"/api/schools/{sid}/invites", json={"role": "admin"}, headers=root)
+    assert r.status_code == 422
+    me = client.get("/api/me", headers=teacher).json()
+    r = client.put(f"/api/schools/{sid}/members/{me['id']}", json={"role": "admin"}, headers=root)
+    assert r.status_code == 422
+    r = client.put(f"/api/schools/{sid}/members/{me['id']}", json={"role": "student"}, headers=root)
+    assert r.status_code == 200
+
+
+def test_owner_manages_schools(client, login, register):
+    school, root, teacher, course = setup_school(client, login, register)
+    sid = school["id"]
+    other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
+    client.post(f"/api/schools/{other['id']}/courses", json={"name": "Salsa"}, headers=root)
+    # Il gestore vede i corsi di tutte le scuole.
+    mine = client.get("/api/me/courses", headers=root).json()
+    assert [(c["school_name"], c["name"]) for c in mine] == [("Altra", "Salsa"), ("Scuola Danza", "Hip hop")]
+    # Solo il gestore rinomina ed elimina le scuole.
+    assert client.patch(f"/api/schools/{sid}", json={"name": "X"}, headers=teacher).status_code == 403
+    assert client.delete(f"/api/schools/{sid}", headers=teacher).status_code == 403
+    r = client.patch(f"/api/schools/{sid}", json={"name": "Scuola Nuova"}, headers=root)
+    assert r.json()["name"] == "Scuola Nuova"
+    assert client.delete(f"/api/schools/{sid}", headers=root).status_code == 204
+    assert client.get(f"/api/courses/{course['id']}", headers=root).status_code == 404
+    # L'insegnante può eliminare i corsi della sua scuola.
+    c2 = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=root).json()
+    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    t2 = register("t2@example.com", invite_code=inv["code"])
+    assert client.delete(f"/api/courses/{c2['id']}", headers=t2).status_code == 204
 
 
 def test_teacher_cannot_join_as_student(client, login, register):

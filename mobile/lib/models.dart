@@ -3,7 +3,7 @@ enum Role { admin, teacher, student }
 Role roleFrom(String s) => Role.values.firstWhere((r) => r.name == s);
 
 String roleLabel(Role r) => switch (r) {
-      Role.admin => 'Admin',
+      Role.admin => 'Gestore',
       Role.teacher => 'Insegnante',
       Role.student => 'Studente',
     };
@@ -35,8 +35,6 @@ class Me {
             .map((m) => Membership.fromJson(m))
             .toList();
 
-  List<Membership> get adminOf =>
-      memberships.where((m) => m.role == Role.admin).toList();
   List<Membership> get staffOf =>
       memberships.where((m) => isStaff(m.role)).toList();
 }

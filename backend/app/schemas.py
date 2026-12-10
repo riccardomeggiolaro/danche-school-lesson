@@ -70,6 +70,13 @@ class MemberOut(BaseModel):
 class RoleIn(BaseModel):
     role: Role
 
+    @field_validator("role")
+    @classmethod
+    def no_admin(cls, v: Role) -> Role:
+        if v == Role.admin:
+            raise ValueError("Il ruolo admin è riservato al gestore della piattaforma")
+        return v
+
 
 class InviteIn(BaseModel):
     role: Role = Role.teacher
@@ -77,9 +84,11 @@ class InviteIn(BaseModel):
 
     @field_validator("role")
     @classmethod
-    def staff_only(cls, v: Role) -> Role:
+    def teacher_only(cls, v: Role) -> Role:
         if v == Role.student:
             raise ValueError("Gli studenti entrano con il codice del corso")
+        if v == Role.admin:
+            raise ValueError("Il ruolo admin è riservato al gestore della piattaforma")
         return v
 
 

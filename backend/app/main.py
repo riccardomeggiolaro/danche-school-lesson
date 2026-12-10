@@ -25,6 +25,9 @@ def upgrade_schema() -> None:
             conn.execute(text(f"ALTER TABLE lessons ADD COLUMN video_size {big}"))
         if engine.dialect.name == "postgresql":
             conn.execute(text("ALTER TABLE lessons ALTER COLUMN video_url DROP NOT NULL"))
+        # Il ruolo admin è solo del gestore: gli admin di scuola diventano insegnanti.
+        conn.execute(text("UPDATE memberships SET role = 'teacher' WHERE role = 'admin'"))
+        conn.execute(text("UPDATE invites SET role = 'teacher' WHERE role = 'admin'"))
 
 
 def bootstrap() -> None:
