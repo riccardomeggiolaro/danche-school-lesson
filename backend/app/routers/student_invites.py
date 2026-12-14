@@ -15,6 +15,7 @@ from ..models import (
     STAFF_ROLES,
     Course,
     Enrollment,
+    Invite,
     Membership,
     Role,
     School,
@@ -305,9 +306,14 @@ def cancel(invite_id: int, user: User = Depends(current_user), db: Session = Dep
 
 @router.get("/student-invites/lookup", response_model=InviteLookupOut)
 def lookup(code: str = Query(min_length=4, max_length=32), db: Session = Depends(get_db)):
-    """Per precompilare la registrazione: nome, email e corsi dell'invito."""
+    """Per precompilare la registrazione: nome, email e corsi dell'invito.
+    Riconosce anche gli inviti da insegnante, per dire a chi li usa che ruolo avrà."""
     inv = find_student_invite(db, code)
     if inv is None:
+        teacher = db.scalar(select(Invite).where(Invite.code == normalize_code(code)))
+        if teacher is not None and teacher.used_at is None and \
+                _aware(teacher.expires_at) >= datetime.now(timezone.utc):
+            return InviteLookupOut(role=teacher.role.value, school_name=teacher.school.name)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invito non trovato")
     courses = db.scalars(select(Course).where(Course.id.in_(inv.course_id_list)).order_by(Course.name))
     return InviteLookupOut(

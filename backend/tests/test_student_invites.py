@@ -40,7 +40,7 @@ def test_teacher_registers_student(client, login, register, outbox):
     assert [i["email"] for i in invites] == ["nuova@example.com"]
 
     look = client.get("/api/student-invites/lookup", params={"code": code.lower()}).json()
-    assert look == {"name": "Nuova Studentessa", "email": "nuova@example.com",
+    assert look == {"role": "student", "name": "Nuova Studentessa", "email": "nuova@example.com",
                     "school_name": "Scuola Danza", "course_names": ["Hip hop", "Jazz"],
                     "existing_account": False}
 
@@ -71,7 +71,11 @@ def test_existing_user_accepts_in_app(client, login, register, outbox):
         "name": "Gia", "email": "gia@example.com", "course_ids": [course["id"]]}, headers=root)
     out = r.json()
     assert out["status"] == "invited" and out["invite"]["existing_account"]
-    assert "Accetta" in outbox[-1][2]
+    # Ha già un account: l'email parla dell'invito, non della registrazione.
+    to, subject, text = outbox[-1]
+    assert subject == "Scuola Danza ti ha invitato"
+    assert "Accetta" in text and "accedi" in text
+    assert "registr" not in text.lower() and "password" not in text.lower()
     # Non è ancora nella scuola: deve accettare.
     assert client.get("/api/me/courses", headers=existing).json() == []
     look = client.get("/api/student-invites/lookup", params={"code": out["invite"]["code"]}).json()

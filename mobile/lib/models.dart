@@ -349,15 +349,20 @@ class NewStudentResult {
 }
 
 class InviteLookup {
+  /// Ruolo che avrà chi usa il codice (insegnante o studente).
+  final Role role;
   final String name;
   final String email;
   final String schoolName;
   final List<String> courseNames;
   InviteLookup.fromJson(Map<String, dynamic> j)
-      : name = j['name'],
-        email = j['email'],
+      : role = roleFrom(j['role'] ?? 'student'),
+        name = j['name'] ?? '',
+        email = j['email'] ?? '',
         schoolName = j['school_name'],
-        courseNames = [for (final c in j['course_names'] as List) c as String],
+        courseNames = [
+          for (final c in (j['course_names'] ?? []) as List) c as String
+        ],
         existingAccount = j['existing_account'] ?? false;
 
   /// Ha già un account: deve accedere e accettare, non registrarsi.

@@ -99,7 +99,8 @@ class _SchoolScreenState extends State<SchoolScreen> {
           const SizedBox(height: 12),
           Text(
               'Monouso, valido fino al ${DateFormat('d/M/y').format(inv.expiresAt)}.\n'
-              'Va inserito in "Registrati → Ho un invito da insegnante".'),
+              'Chi è nuovo lo inserisce in "Registrati" nel campo del codice; '
+              'chi ha già un account in Profilo → "Ho un codice".'),
         ]),
         actions: [
           TextButton(

@@ -109,7 +109,9 @@ class Api {
   Future<Me> me() async => Me.fromJson(await get('/me'));
   Future<void> acceptInvite(String code) =>
       post('/invites/accept', {'code': code});
-  Future<void> joinCourse(String code) => post('/courses/join', {'code': code});
+  /// Usa un codice (corso, invito studente o insegnante): school_id e role.
+  Future<Map<String, dynamic>> joinCourse(String code) async =>
+      Map<String, dynamic>.from(await post('/courses/join', {'code': code}));
 
   // --- scuole
   Future<List<School>> schools() async =>

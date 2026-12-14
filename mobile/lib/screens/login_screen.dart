@@ -18,10 +18,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _name = TextEditingController();
   final _code = TextEditingController();
   bool _register = false;
-  bool _teacherInvite = false;
   bool _busy = false;
 
-  /// Invito personale dell'insegnante trovato dal codice (per precompilare).
+  /// Invito trovato dal codice: da insegnante, o personale da studente (per precompilare).
   InviteLookup? _invite;
   String _lookedUp = '';
 
@@ -39,20 +38,22 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _lookup() async {
     final code = _code.text.trim().toUpperCase();
-    if (_teacherInvite || code.length < 10 || code == _lookedUp) return;
+    if (code.length < 10 || code == _lookedUp) return;
     _lookedUp = code;
     try {
       final inv = await context.read<Session>().api.lookupInvite(code);
       if (!mounted) return;
       setState(() {
         _invite = inv;
-        if (_name.text.trim().isEmpty) _name.text = inv.name;
-        _email.text = inv.email;
+        if (_name.text.trim().isEmpty && inv.name.isNotEmpty) {
+          _name.text = inv.name;
+        }
+        if (inv.email.isNotEmpty) _email.text = inv.email;
         // Ha già un account: accede e accetta l'invito dall'app.
         if (inv.existingAccount) _register = false;
       });
     } catch (_) {
-      // Non è un invito personale (es. codice del corso): nessun precompilato.
+      // Codice del corso o non valido: nessun precompilato.
       if (mounted) setState(() => _invite = null);
     }
   }
@@ -82,8 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
           email: _email.text.trim(),
           password: _password.text,
           name: _name.text.trim(),
-          inviteCode: _teacherInvite ? code : null,
-          courseCode: _teacherInvite ? null : code,
+          // Il server riconosce il codice: il tipo di invito decide il ruolo.
+          courseCode: code.isEmpty ? null : code,
         );
       } else {
         await session.login(_email.text.trim(), _password.text);
@@ -144,10 +145,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: Theme.of(context).colorScheme.primaryContainer,
                         child: ListTile(
                           leading: const Icon(Icons.mark_email_read_outlined),
-                          title: Text('Iscrizione a ${_invite!.schoolName}'),
-                          subtitle:
-                              Text('Corsi: ${_invite!.courseNames.join(', ')}\n'
-                                  'Controlla i dati e scegli una password.'),
+                          title: Text(_invite!.role == Role.student
+                              ? 'Iscrizione a ${_invite!.schoolName}'
+                              : 'Invito come ${roleLabel(_invite!.role).toLowerCase()} '
+                                  'a ${_invite!.schoolName}'),
+                          subtitle: Text(_invite!.role == Role.student
+                              ? 'Corsi: ${_invite!.courseNames.join(', ')}\n'
+                                  'Controlla i dati e scegli una password.'
+                              : 'Inserisci i tuoi dati e scegli una password.'),
                         ),
                       ),
                     if (_register)
@@ -178,25 +183,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     if (_register) ...[
                       const SizedBox(height: 16),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Ho un invito da insegnante'),
-                        value: _teacherInvite,
-                        onChanged: (v) => setState(() => _teacherInvite = v),
-                      ),
                       TextFormField(
                         controller: _code,
                         textCapitalization: TextCapitalization.characters,
                         onChanged: (_) => _lookup(),
-                        decoration: InputDecoration(
-                          labelText: _teacherInvite
-                              ? 'Codice invito'
-                              : 'Codice del corso o dell\'invito (facoltativo)',
+                        decoration: const InputDecoration(
+                          labelText: 'Codice dell\'invito',
                         ),
-                        validator: (v) =>
-                            _teacherInvite && (v ?? '').trim().isEmpty
-                                ? 'Inserisci il codice invito'
-                                : null,
                       ),
                     ],
                     const SizedBox(height: 24),

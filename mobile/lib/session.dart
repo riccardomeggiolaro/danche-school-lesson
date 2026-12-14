@@ -26,8 +26,11 @@ class Session extends ChangeNotifier {
   /// Documenti e abbonamento dello studente, per scuola (vuoto per lo staff).
   List<SchoolDocs> myDocs = [];
 
-  /// Documenti obbligatori da caricare o ricaricare nella scuola scelta.
-  int get docsToDo => docsToDoIn(currentSchool?.schoolId);
+  /// Documenti obbligatori da caricare o ricaricare, in tutte le scuole.
+  int get docsToDo => myDocs
+      .expand((s) => s.slots)
+      .where((d) => d.needsAction)
+      .length;
 
   int docsToDoIn(int? schoolId) => myDocs
       .where((s) => s.schoolId == schoolId)
@@ -35,9 +38,9 @@ class Session extends ChangeNotifier {
       .where((d) => d.needsAction)
       .length;
 
-  /// Documenti e abbonamento della scuola scelta (null se non è studente lì).
-  SchoolDocs? get currentDocs =>
-      myDocs.where((s) => s.schoolId == currentSchool?.schoolId).firstOrNull;
+  /// Documenti e abbonamento di una scuola (null se non è studente lì).
+  SchoolDocs? docsOf(int schoolId) =>
+      myDocs.where((s) => s.schoolId == schoolId).firstOrNull;
 
   /// Inviti di altre scuole da accettare (per chi ha già un account).
   List<MyStudentInvite> invites = [];

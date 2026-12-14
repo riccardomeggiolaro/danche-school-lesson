@@ -35,13 +35,6 @@ def _find_invite(db: Session, code: str) -> Invite:
     return invite
 
 
-def _find_course(db: Session, code: str) -> Course:
-    course = db.scalar(select(Course).where(Course.enroll_code == normalize_code(code)))
-    if course is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice corso non valido")
-    return course
-
-
 def apply_invite(db: Session, user: User, invite: Invite) -> None:
     membership = db.scalar(
         select(Membership).where(
@@ -78,22 +71,48 @@ def enroll(db: Session, user: User, course: Course) -> None:
         db.add(Enrollment(user_id=user.id, course_id=course.id))
 
 
+def _resolve_code(db: Session, code: str) -> tuple[str, object]:
+    """Riconosce un codice: invito studente, invito insegnante o codice del corso."""
+    student_invite = find_student_invite(db, code)
+    if student_invite is not None:
+        return "student_invite", student_invite
+    invite = db.scalar(select(Invite).where(Invite.code == normalize_code(code)))
+    if invite is not None:
+        return "invite", _find_invite(db, code)
+    course = db.scalar(select(Course).where(Course.enroll_code == normalize_code(code)))
+    if course is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codice non valido")
+    return "course", course
+
+
+def _apply_code(db: Session, user: User, target: tuple[str, object]) -> dict:
+    kind, obj = target
+    if kind == "student_invite":
+        course_ids = obj.course_id_list
+        school_id = obj.school_id
+        use_student_invite(db, user, obj)
+        return {"course_id": course_ids[0] if course_ids else None, "school_id": school_id,
+                "role": Role.student.value}
+    if kind == "invite":
+        apply_invite(db, user, obj)
+        return {"course_id": None, "school_id": obj.school_id, "role": obj.role.value}
+    enroll(db, user, obj)
+    return {"course_id": obj.id, "school_id": obj.school_id, "role": Role.student.value}
+
+
 @router.post("/auth/register", response_model=TokenOut, status_code=201)
 def register(data: RegisterIn, db: Session = Depends(get_db)):
     email = data.email.lower()
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
-    invite = _find_invite(db, data.invite_code) if data.invite_code else None
-    course = student_invite = None
-    if data.course_code:
-        # Il campo accetta il codice del corso o l'invito personale dell'insegnante.
-        student_invite = find_student_invite(db, data.course_code)
-        if student_invite is None:
-            course = _find_course(db, data.course_code)
-        elif student_invite.email.lower() != email:
+    # Un solo codice: il tipo di invito decide il ruolo (insegnante o studente).
+    codes = [c for c in (data.invite_code, data.course_code) if c and c.strip()]
+    targets = [_resolve_code(db, c) for c in codes]
+    for kind, obj in targets:
+        if kind == "student_invite" and obj.email.lower() != email:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
-                f"Questo invito è per {student_invite.email}: registrati con quell'indirizzo",
+                f"Questo invito è per {obj.email}: registrati con quell'indirizzo",
             )
 
     user = User(email=email, name=data.name.strip(), password_hash=hash_password(data.password))
@@ -103,13 +122,9 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Email già registrata")
-    if invite:
-        apply_invite(db, user, invite)
+    for target in targets:
+        _apply_code(db, user, target)
         db.flush()
-    if course:
-        enroll(db, user, course)
-    if student_invite:
-        use_student_invite(db, user, student_invite)
     db.commit()
     return TokenOut(access_token=create_token(user.id))
 
@@ -162,14 +177,8 @@ def accept_invite(data: CodeIn, user: User = Depends(current_user), db: Session 
 
 @router.post("/courses/join", status_code=201)
 def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Usa un codice da utente registrato: corso, invito studente o invito insegnante."""
     _not_owner(user)
-    student_invite = find_student_invite(db, data.code)
-    if student_invite is not None:
-        course_ids = student_invite.course_id_list
-        use_student_invite(db, user, student_invite)
-        db.commit()
-        return {"course_id": course_ids[0] if course_ids else None}
-    course = _find_course(db, data.code)
-    enroll(db, user, course)
+    result = _apply_code(db, user, _resolve_code(db, data.code))
     db.commit()
-    return {"course_id": course.id}
+    return result

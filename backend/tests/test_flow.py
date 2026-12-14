@@ -187,3 +187,55 @@ def test_teacher_manages_school_students(client, login, register):
     # Non si possono iscrivere insegnanti o persone di altre scuole.
     tid = client.get("/api/me", headers=teacher).json()["id"]
     assert client.put(f"/api/courses/{other['id']}/students/{tid}", headers=teacher).status_code == 404
+
+
+def test_one_code_field_role_from_invite(client, login, register):
+    """In registrazione c'è un solo codice: è l'invito a decidere il ruolo."""
+    school, root, teacher, course = setup_school(client, login, register)
+    inv = client.post(
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
+    ).json()
+
+    look = client.get("/api/student-invites/lookup", params={"code": inv["code"]}).json()
+    assert look["role"] == "teacher" and look["school_name"] == "Scuola Danza"
+
+    # L'invito da insegnante nel campo unico del codice.
+    r = client.post("/api/auth/register", json={
+        "email": "nuovo.ins@example.com", "password": "password123", "name": "Ins",
+        "course_code": inv["code"],
+    })
+    assert r.status_code == 201, r.text
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).json()
+    assert [(m["school_id"], m["role"]) for m in me["memberships"]] == [(school["id"], "teacher")]
+
+    # Il codice del corso nello stesso campo: studente.
+    r = client.post("/api/auth/register", json={
+        "email": "stud@example.com", "password": "password123", "name": "Stud",
+        "course_code": course["enroll_code"],
+    })
+    assert r.status_code == 201, r.text
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).json()
+    assert [m["role"] for m in me["memberships"]] == ["student"]
+
+    r = client.post("/api/auth/register", json={
+        "email": "boh@example.com", "password": "password123", "name": "Boh",
+        "course_code": "NONESISTE1",
+    })
+    assert r.status_code == 400
+
+
+def test_existing_user_uses_teacher_invite_from_app(client, login, register):
+    """Chi ha già un account usa l'invito da insegnante con "Ho un codice"."""
+    school, root, teacher, course = setup_school(client, login, register)
+    user = register("gia.registrato@example.com")
+    inv = client.post(
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
+    ).json()
+    r = client.post("/api/courses/join", json={"code": inv["code"]}, headers=user)
+    assert r.status_code == 201, r.text
+    assert r.json()["role"] == "teacher"
+    me = client.get("/api/me", headers=user).json()
+    assert [m["role"] for m in me["memberships"]] == ["teacher"]
+    # Monouso.
+    other = register("altro@example.com")
+    assert client.post("/api/courses/join", json={"code": inv["code"]}, headers=other).status_code == 400

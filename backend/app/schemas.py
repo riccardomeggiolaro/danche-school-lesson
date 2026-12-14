@@ -199,10 +199,12 @@ class NewStudentOut(BaseModel):
 
 
 class InviteLookupOut(BaseModel):
-    name: str
-    email: str
+    # role "teacher": invito da insegnante (senza nome, email e corsi).
+    role: str = "student"
+    name: str = ""
+    email: str = ""
     school_name: str
-    course_names: list[str]
+    course_names: list[str] = []
     # Ha già un account: deve accedere e accettare, non registrarsi.
     existing_account: bool = False
 

@@ -240,6 +240,13 @@ class _CoursesTabState extends State<CoursesTab> {
             if (groups.isEmpty) {
               return ListView(children: [
                 const StudentInvitesBanner(),
+        if (!me.isSuperadmin)
+          ListTile(
+            leading: const Icon(Icons.vpn_key_outlined),
+            title: const Text('Ho un codice'),
+            subtitle: const Text('Invito di una scuola o codice di un corso'),
+            onTap: () => joinCourseDialog(context, title: 'Ho un codice'),
+          ),
                 SizedBox(
                   height: 420,
                   child: EmptyState(
@@ -304,8 +311,10 @@ class _CoursesTabState extends State<CoursesTab> {
   }
 }
 
-/// Profilo: dati dell'account, ruoli, server ed esci.
-/// Gli inviti si usano in registrazione, i codici corso con "Iscriviti" nei Corsi.
+/// Profilo: dati dell'account, una sezione per ogni scuola (ruolo e, per gli
+/// studenti, abbonamento e documenti di quella scuola), server ed esci.
+/// I codici (corso o invito) si usano in registrazione, con "Iscriviti" nei
+/// Corsi o con "Ho un codice" qui.
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
@@ -313,8 +322,6 @@ class ProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     final me = session.me!;
-    final current = session.currentSchool;
-    final docs = current?.role == Role.student ? session.currentDocs : null;
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Profilo')),
@@ -331,53 +338,9 @@ class ProfileTab extends StatelessWidget {
             title: Text('Gestore della piattaforma'),
           ),
         const StudentInvitesBanner(),
-        // Solo la scuola scelta: ruolo, abbonamento e documenti.
-        if (current != null) ...[
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.school_outlined),
-            title: Text(current.schoolName),
-            subtitle: Text(roleLabel(current.role)),
-            trailing: session.schools.length > 1
-                ? TextButton(
-                    onPressed: () => showSchoolPicker(context),
-                    child: const Text('Cambia scuola'))
-                : null,
-          ),
-        ],
-        if (docs != null) ...[
-          Builder(builder: (context) {
-            final (text, color) = subscriptionText(docs.activeUntil, context);
-            return ListTile(
-              leading: Icon(Icons.card_membership, color: color),
-              title: Text(text, style: TextStyle(color: color)),
-            );
-          }),
-          if (docs.slots.isEmpty)
-            const ListTile(
-              leading: Icon(Icons.description_outlined),
-              title: Text('Nessun documento richiesto'),
-            ),
-          for (final slot in docs.slots)
-            ListTile(
-              leading: DocStateIcon(slot.state),
-              title: Text(slot.type.name),
-              subtitle: Text(docStateText(slot)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => DocumentScreen(
-                            slot: slot, schoolName: docs.schoolName)));
-                try {
-                  await session.refreshDocs();
-                } catch (e) {
-                  if (context.mounted) showError(context, e);
-                }
-              },
-            ),
-        ],
+        // Ogni scuola ha i suoi documenti e il suo abbonamento.
+        for (final m in me.isSuperadmin ? <Membership>[] : session.schools)
+          ..._schoolSection(context, session, m),
         const Divider(),
         ListTile(
           leading: const Icon(Icons.dns_outlined),
@@ -398,20 +361,86 @@ class ProfileTab extends StatelessWidget {
       ]),
     );
   }
+
+  List<Widget> _schoolSection(
+      BuildContext context, Session session, Membership m) {
+    final theme = Theme.of(context);
+    final docs = m.role == Role.student ? session.docsOf(m.schoolId) : null;
+    final todo = session.docsToDoIn(m.schoolId);
+    return [
+      const Divider(),
+      ListTile(
+        leading: const Icon(Icons.school_outlined),
+        title: Text(m.schoolName,
+            style: theme.textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        subtitle: Text(roleLabel(m.role)),
+        trailing: todo > 0 ? Badge(label: Text('$todo')) : null,
+      ),
+      if (docs != null) ...[
+        Builder(builder: (context) {
+          final (text, color) = subscriptionText(docs.activeUntil, context);
+          return ListTile(
+            contentPadding: const EdgeInsets.only(left: 32, right: 16),
+            leading: Icon(Icons.card_membership, color: color),
+            title: Text(text, style: TextStyle(color: color)),
+          );
+        }),
+        if (docs.slots.isEmpty)
+          const ListTile(
+            contentPadding: EdgeInsets.only(left: 32, right: 16),
+            leading: Icon(Icons.description_outlined),
+            title: Text('Nessun documento richiesto'),
+          ),
+        for (final slot in docs.slots)
+          ListTile(
+            contentPadding: const EdgeInsets.only(left: 32, right: 16),
+            leading: DocStateIcon(slot.state),
+            title: Text(slot.type.name),
+            subtitle: Text(docStateText(slot)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => DocumentScreen(
+                          slot: slot, schoolName: docs.schoolName)));
+              try {
+                await session.refreshDocs();
+              } catch (e) {
+                if (context.mounted) showError(context, e);
+              }
+            },
+          ),
+      ],
+    ];
+  }
 }
 
-/// Chiede il codice del corso e iscrive l'utente. Ritorna true se iscritto.
-Future<bool> joinCourseDialog(BuildContext context) async {
-  final api = context.read<Session>().api;
+/// Chiede un codice (del corso o di un invito) e lo usa: il tipo di codice
+/// decide il ruolo. Poi mostra la scuola del codice. Ritorna true se riuscito.
+Future<bool> joinCourseDialog(BuildContext context,
+    {String title = 'Iscriviti a un corso'}) async {
+  final session = context.read<Session>();
   final code = await askText(context,
-      title: 'Iscriviti a un corso',
-      label: 'Codice del corso',
+      title: title,
+      label: 'Codice del corso o dell\'invito',
       code: true,
-      confirm: 'Iscriviti');
+      confirm: 'Conferma');
   if (code == null || code.isEmpty || !context.mounted) return false;
   try {
-    await api.joinCourse(code);
-    if (context.mounted) showInfo(context, 'Iscrizione completata');
+    final r = await session.api.joinCourse(code);
+    await session.refresh();
+    final schoolId = r['school_id'];
+    if (schoolId is int) await session.selectSchool(schoolId);
+    if (context.mounted) {
+      showInfo(
+          context,
+          r['role'] == 'student'
+              ? 'Iscrizione completata'
+              : 'Ora sei ${roleLabel(roleFrom(r['role'])).toLowerCase()} '
+                  'di ${session.currentSchool?.schoolName ?? 'questa scuola'}');
+    }
     return true;
   } catch (e) {
     if (context.mounted) showError(context, e);
