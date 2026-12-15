@@ -461,10 +461,7 @@ class _TeacherInviteDialogState extends State<_TeacherInviteDialog> {
           'Ha già un account: dovrà solo accettare l\'invito nell\'app',
           false
         ),
-      Role.student => (
-          'È studente della scuola: accettando diventa insegnante',
-          false
-        ),
+      Role.student => ('È già studente di questa scuola', true),
       _ => ('È già insegnante di questa scuola', true),
     };
   }

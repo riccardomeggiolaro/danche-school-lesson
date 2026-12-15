@@ -98,15 +98,27 @@ def test_decline_resend_and_revoke(client, login, register, outbox):
     assert client.get("/api/student-invites/lookup", params={"code": inv["code"]}).status_code == 404
 
 
-def test_student_of_school_can_be_invited_as_teacher(client, login, register, outbox):
+def test_student_of_school_cannot_be_invited_as_teacher(client, login, register, outbox):
     school, root, teacher, course = setup_school(client, login, register)
     sid = school["id"]
     student = register("st@example.com", course_code=course["enroll_code"])
+    r = client.post(f"/api/schools/{sid}/invites",
+                    json={"name": "St", "email": "st@example.com"}, headers=root)
+    assert r.status_code == 400 and "studente" in r.json()["detail"]
+    # Neanche con un invito fatto prima che diventasse studente.
+    later = register("later@example.com")
     inv = client.post(f"/api/schools/{sid}/invites",
-                      json={"name": "St", "email": "st@example.com"}, headers=root).json()["invite"]
-    assert client.post(f"/api/me/invites/{inv['id']}/accept", headers=student).status_code == 204
-    me = client.get("/api/me", headers=student).json()
-    assert [m["role"] for m in me["memberships"]] == ["teacher"]
+                      json={"name": "L", "email": "later@example.com"}, headers=root).json()["invite"]
+    assert client.post("/api/courses/join", json={"code": course["enroll_code"]},
+                       headers=later).status_code < 300
+    assert client.post(f"/api/me/invites/{inv['id']}/accept", headers=later).status_code == 400
+    me = client.get("/api/me", headers=later).json()
+    assert [m["role"] for m in me["memberships"]] == ["student"]
+    # Studente di un'altra scuola: si può invitare.
+    other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
+    r = client.post(f"/api/schools/{other['id']}/invites",
+                    json={"name": "St", "email": "st@example.com"}, headers=root)
+    assert r.status_code == 201
     # Il gestore non si invita.
     r = client.post(f"/api/schools/{sid}/invites",
                     json={"name": "R", "email": "root@example.com"}, headers=root)

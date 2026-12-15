@@ -61,9 +61,9 @@ def apply_invite(db: Session, user: User, invite: Invite) -> None:
     )
     if membership is None:
         db.add(Membership(user_id=user.id, school_id=invite.school_id, role=invite.role))
-    elif membership.role != Role.admin:
-        # Un invito promuove (studente -> insegnante -> admin), mai declassa.
-        membership.role = invite.role
+    elif membership.role == Role.student:
+        # Come per gli studenti con gli insegnanti: i ruoli non si mescolano.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sei già studente di questa scuola")
     invite.used_by_id = user.id
     invite.used_at = datetime.now(timezone.utc)
 

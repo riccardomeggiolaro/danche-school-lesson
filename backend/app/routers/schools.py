@@ -246,8 +246,12 @@ def create_invite(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "È il gestore della piattaforma")
         m = db.scalar(select(Membership).where(
             Membership.user_id == existing.id, Membership.school_id == school_id))
-        if m is not None and m.role != Role.student:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "È già insegnante di questa scuola")
+        if m is not None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "È già studente di questa scuola" if m.role == Role.student
+                else "È già insegnante di questa scuola",
+            )
 
     # Un invito in attesa per email e scuola: se c'è già lo aggiorniamo.
     inv = db.scalar(select(Invite).where(
