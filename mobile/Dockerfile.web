@@ -4,7 +4,8 @@ WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
 COPY . .
-RUN flutter build web --release
+# Niente cache offline: dopo un aggiornamento il browser carica subito la versione nuova.
+RUN flutter build web --release --pwa-strategy=none
 
 FROM caddy:2-alpine
 COPY --from=build /app/build/web /srv

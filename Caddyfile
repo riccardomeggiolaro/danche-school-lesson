@@ -12,7 +12,11 @@
 		file_server
 	}
 
-	# Versione web dell'app
+	# Versione web dell'app. I file che decidono quale versione caricare
+	# vanno sempre ricontrollati, altrimenti dopo un aggiornamento il browser
+	# continua a usare la vecchia app.
+	@shell path / /index.html /flutter_bootstrap.js /flutter.js /flutter_service_worker.js /main.dart.js /version.json /manifest.json
+	header @shell Cache-Control "no-cache"
 	handle {
 		root * /srv
 		try_files {path} /index.html
