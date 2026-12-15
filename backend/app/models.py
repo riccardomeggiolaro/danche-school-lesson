@@ -145,7 +145,8 @@ class Lesson(Base):
 
 
 class Invite(Base):
-    """Codice monouso per entrare in una scuola come admin o insegnante."""
+    """Insegnante invitato dal gestore: gli arriva un'email con il codice
+    (monouso) per entrare nella scuola."""
 
     __tablename__ = "invites"
 
@@ -154,6 +155,13 @@ class Invite(Base):
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"))
     code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
     note: Mapped[str] = mapped_column(String(255), default="")
+    name: Mapped[str] = mapped_column(String(120), default="")
+    # Solo chi ha questa email può usare il codice (vuota nei vecchi inviti anonimi).
+    email: Mapped[str] = mapped_column(String(255), default="", index=True)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

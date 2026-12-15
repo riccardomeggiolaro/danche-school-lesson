@@ -109,6 +109,7 @@ class Api {
   Future<Me> me() async => Me.fromJson(await get('/me'));
   Future<void> acceptInvite(String code) =>
       post('/invites/accept', {'code': code});
+
   /// Usa un codice (corso, invito studente o insegnante): school_id e role.
   Future<Map<String, dynamic>> joinCourse(String code) async =>
       Map<String, dynamic>.from(await post('/courses/join', {'code': code}));
@@ -133,9 +134,12 @@ class Api {
       (await get('/schools/$schoolId/invites') as List)
           .map((j) => Invite.fromJson(j))
           .toList();
-  Future<Invite> createInvite(int schoolId, String note) async =>
-      Invite.fromJson(await post(
-          '/schools/$schoolId/invites', {'role': 'teacher', 'note': note}));
+  Future<InviteResult> createInvite(
+          int schoolId, String name, String email) async =>
+      InviteResult.fromJson(await post('/schools/$schoolId/invites',
+          {'role': 'teacher', 'name': name, 'email': email}));
+  Future<InviteResult> resendInvite(int id) async =>
+      InviteResult.fromJson(await post('/invites/$id/resend'));
   Future<void> revokeInvite(int id) => delete('/invites/$id');
 
   // --- corsi
@@ -201,6 +205,14 @@ class Api {
       post('/me/student-invites/$id/accept');
   Future<void> declineStudentInvite(int id) =>
       post('/me/student-invites/$id/decline');
+
+  /// Inviti da insegnante ricevuti (per chi ha già un account).
+  Future<List<MyStudentInvite>> myTeacherInvites() async =>
+      (await get('/me/invites') as List)
+          .map((j) => MyStudentInvite.fromJson(j))
+          .toList();
+  Future<void> acceptTeacherInvite(int id) => post('/me/invites/$id/accept');
+  Future<void> declineTeacherInvite(int id) => post('/me/invites/$id/decline');
   Future<DocSlot> reuseMyDocument(int typeId, int docId) async =>
       DocSlot.fromJson(await post('/document-types/$typeId/mine/from/$docId'));
   Future<InviteLookup> lookupInvite(String code) async =>

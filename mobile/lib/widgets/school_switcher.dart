@@ -86,7 +86,8 @@ class StudentInvitesBanner extends StatefulWidget {
 }
 
 class _StudentInvitesBannerState extends State<StudentInvitesBanner> {
-  final _busy = <int>{};
+  final _busy = <String>{};
+  String _key(MyStudentInvite inv) => '${inv.role.name}-${inv.id}';
 
   Future<void> _answer(MyStudentInvite inv, bool accept) async {
     final session = context.read<Session>();
@@ -96,21 +97,33 @@ class _StudentInvitesBannerState extends State<StudentInvitesBanner> {
             confirm: 'Rifiuta')) {
       return;
     }
-    setState(() => _busy.add(inv.id));
+    setState(() => _busy.add(_key(inv)));
     try {
+      final student = inv.role == Role.student;
       if (accept) {
-        await session.api.acceptStudentInvite(inv.id);
+        await (student
+            ? session.api.acceptStudentInvite(inv.id)
+            : session.api.acceptTeacherInvite(inv.id));
         await session.refresh();
         await session.selectSchool(inv.schoolId);
-        if (mounted) showInfo(context, 'Ora sei iscritto a ${inv.schoolName}');
+        if (mounted) {
+          showInfo(
+              context,
+              student
+                  ? 'Ora sei iscritto a ${inv.schoolName}'
+                  : 'Ora sei ${roleLabel(inv.role).toLowerCase()} '
+                      'di ${inv.schoolName}');
+        }
       } else {
-        await session.api.declineStudentInvite(inv.id);
+        await (student
+            ? session.api.declineStudentInvite(inv.id)
+            : session.api.declineTeacherInvite(inv.id));
         await session.refreshInvites();
       }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _busy.remove(inv.id));
+      if (mounted) setState(() => _busy.remove(_key(inv)));
     }
   }
 
@@ -121,6 +134,7 @@ class _StudentInvitesBannerState extends State<StudentInvitesBanner> {
     return Column(children: [
       for (final inv in invites)
         Card(
+          key: ValueKey('${inv.role.name}-${inv.id}'),
           margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           color: theme.colorScheme.primaryContainer,
           child: Padding(
@@ -130,22 +144,26 @@ class _StudentInvitesBannerState extends State<StudentInvitesBanner> {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.mark_email_unread_outlined),
-                    title: Text('${inv.schoolName} ti ha invitato'),
+                    title: Text(inv.role == Role.student
+                        ? '${inv.schoolName} ti ha invitato'
+                        : '${inv.schoolName} ti ha invitato come '
+                            '${roleLabel(inv.role).toLowerCase()}'),
                     subtitle: Text([
-                      'Corsi: ${inv.courseNames.join(', ')}',
+                      if (inv.courseNames.isNotEmpty)
+                        'Corsi: ${inv.courseNames.join(', ')}',
                       if (inv.invitedBy.isNotEmpty) 'Da: ${inv.invitedBy}',
                     ].join('\n')),
                   ),
                   Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                     TextButton(
-                      onPressed: _busy.contains(inv.id)
+                      onPressed: _busy.contains(_key(inv))
                           ? null
                           : () => _answer(inv, false),
                       child: const Text('Rifiuta'),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: _busy.contains(inv.id)
+                      onPressed: _busy.contains(_key(inv))
                           ? null
                           : () => _answer(inv, true),
                       child: const Text('Accetta'),

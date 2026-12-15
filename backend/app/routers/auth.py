@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import current_user
 from ..models import Course, Enrollment, Invite, Membership, Role, School, User
-from ..schemas import CodeIn, LoginIn, MembershipOut, MeOut, RegisterIn, TokenOut
+from ..schemas import (
+    CodeIn,
+    LoginIn,
+    MembershipOut,
+    MeOut,
+    MyInviteOut,
+    RegisterIn,
+    TokenOut,
+)
 from ..security import create_token, hash_password, normalize_code, verify_password
 from .student_invites import find_student_invite, use_student_invite
 
@@ -35,7 +43,17 @@ def _find_invite(db: Session, code: str) -> Invite:
     return invite
 
 
+def _check_email(invite: Invite, email: str) -> None:
+    """L'invito vale solo per l'indirizzo a cui è stato mandato."""
+    if invite.email and invite.email.lower() != email.lower():
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Questo invito è per {invite.email}: registrati con quell'indirizzo",
+        )
+
+
 def apply_invite(db: Session, user: User, invite: Invite) -> None:
+    _check_email(invite, user.email)
     membership = db.scalar(
         select(Membership).where(
             Membership.user_id == user.id, Membership.school_id == invite.school_id
@@ -114,6 +132,8 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
                 status.HTTP_400_BAD_REQUEST,
                 f"Questo invito è per {obj.email}: registrati con quell'indirizzo",
             )
+        if kind == "invite":
+            _check_email(obj, email)
 
     user = User(email=email, name=data.name.strip(), password_hash=hash_password(data.password))
     db.add(user)
@@ -182,3 +202,54 @@ def join_course(data: CodeIn, user: User = Depends(current_user), db: Session = 
     result = _apply_code(db, user, _resolve_code(db, data.code))
     db.commit()
     return result
+
+
+# --- inviti da insegnante per chi ha già un account: accetta o rifiuta ----
+
+def _my_invites(db: Session, user: User) -> list[Invite]:
+    now = datetime.now(timezone.utc)
+    rows = db.scalars(
+        select(Invite)
+        .where(func.lower(Invite.email) == user.email.lower(), Invite.used_at.is_(None))
+        .order_by(Invite.created_at)
+    )
+    return [
+        i for i in rows
+        if (i.expires_at if i.expires_at.tzinfo else i.expires_at.replace(tzinfo=timezone.utc)) >= now
+    ]
+
+
+def _mine(db: Session, user: User, invite_id: int) -> Invite:
+    inv = next((i for i in _my_invites(db, user) if i.id == invite_id), None)
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invito non trovato o scaduto")
+    return inv
+
+
+@router.get("/me/invites", response_model=list[MyInviteOut])
+def my_invites(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.is_superadmin:
+        return []
+    out = []
+    for inv in _my_invites(db, user):
+        by = db.get(User, inv.created_by_id) if inv.created_by_id else None
+        out.append(MyInviteOut(
+            id=inv.id, school_id=inv.school_id, school_name=inv.school.name, role=inv.role,
+            invited_by=by.name if by else "", expires_at=inv.expires_at,
+        ))
+    return out
+
+
+@router.post("/me/invites/{invite_id}/accept", status_code=204)
+def accept_my_invite(invite_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _not_owner(user)
+    apply_invite(db, user, _mine(db, user, invite_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/me/invites/{invite_id}/decline", status_code=204)
+def decline_my_invite(invite_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    db.delete(_mine(db, user, invite_id))
+    db.commit()
+    return Response(status_code=204)

@@ -81,6 +81,8 @@ class RoleIn(BaseModel):
 
 
 class InviteIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
     role: Role = Role.teacher
     note: str = Field(default="", max_length=255)
 
@@ -94,14 +96,40 @@ class InviteIn(BaseModel):
         return v
 
 
-class InviteOut(ORM):
+class InviteOut(BaseModel):
     id: int
     school_id: int
     role: Role
     code: str
     note: str
+    name: str
+    email: str
     expires_at: datetime
+    expired: bool
     used_at: datetime | None
+    email_sent_at: datetime | None
+    # Link da condividere (es. su WhatsApp) se l'email non arriva.
+    link: str
+    # L'email ha già un account: deve solo accettare l'invito nell'app.
+    existing_account: bool = False
+
+
+class NewInviteOut(BaseModel):
+    email_sent: bool
+    # Perché l'email non è partita (se email_sent è falso).
+    email_error: str | None = None
+    invite: InviteOut
+
+
+class MyInviteOut(BaseModel):
+    """Invito da insegnante ricevuto da chi ha già un account."""
+
+    id: int
+    school_id: int
+    school_name: str
+    role: Role
+    invited_by: str
+    expires_at: datetime
 
 
 # --- corsi --------------------------------------------------------------
@@ -199,7 +227,7 @@ class NewStudentOut(BaseModel):
 
 
 class InviteLookupOut(BaseModel):
-    # role "teacher": invito da insegnante (senza nome, email e corsi).
+    # role "teacher": invito da insegnante (senza corsi).
     role: str = "student"
     name: str = ""
     email: str = ""

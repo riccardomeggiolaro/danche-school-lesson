@@ -152,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           subtitle: Text(_invite!.role == Role.student
                               ? 'Corsi: ${_invite!.courseNames.join(', ')}\n'
                                   'Controlla i dati e scegli una password.'
-                              : 'Inserisci i tuoi dati e scegli una password.'),
+                              : 'Controlla i dati e scegli una password.'),
                         ),
                       ),
                     if (_register)

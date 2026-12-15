@@ -262,20 +262,59 @@ class SchoolDocs {
         slots = [for (final s in j['slots'] as List) DocSlot.fromJson(s)];
 }
 
+/// Insegnante invitato dal gestore (nome ed email, come per gli studenti).
 class Invite {
   final int id;
   final Role role;
   final String code;
   final String note;
+  final String name;
+  final String email;
   final DateTime expiresAt;
+  final bool expired;
   final DateTime? usedAt;
+  final DateTime? emailSentAt;
+
+  /// Link da condividere se l'email non arriva.
+  final String link;
+
+  /// L'email ha già un account: deve solo accettare l'invito nell'app.
+  final bool existingAccount;
   Invite.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         role = roleFrom(j['role']),
         code = j['code'],
         note = j['note'] ?? '',
+        name = j['name'] ?? '',
+        email = j['email'] ?? '',
         expiresAt = DateTime.parse(j['expires_at']).toLocal(),
-        usedAt = j['used_at'] == null ? null : DateTime.parse(j['used_at']);
+        expired = j['expired'] ?? false,
+        usedAt = j['used_at'] == null ? null : DateTime.parse(j['used_at']),
+        emailSentAt = j['email_sent_at'] == null
+            ? null
+            : DateTime.parse(j['email_sent_at']).toLocal(),
+        link = j['link'] ?? '',
+        existingAccount = j['existing_account'] ?? false;
+
+  /// Testo pronto da incollare su WhatsApp.
+  String shareText(String schoolName) => existingAccount
+      ? 'Ciao $name, ti ho invitato come ${roleLabel(role).toLowerCase()} '
+          'a $schoolName. Apri l\'app Lezioni, accedi e tocca "Accetta": $link'
+      : 'Ciao $name, ti ho invitato come ${roleLabel(role).toLowerCase()} '
+          'a $schoolName. Crea il tuo account e scegli la password da qui: $link\n'
+          'Oppure nell\'app Lezioni tocca "Registrati" e inserisci il codice $code '
+          'con l\'email $email.';
+}
+
+/// Esito dell'invito (o del reinvio) a un insegnante.
+class InviteResult {
+  final bool emailSent;
+  final String? emailError;
+  final Invite invite;
+  InviteResult.fromJson(Map<String, dynamic> j)
+      : emailSent = j['email_sent'],
+        emailError = j['email_error'],
+        invite = Invite.fromJson(j['invite']);
 }
 
 class Playback {
@@ -382,17 +421,22 @@ class AccountLookup {
         roleHere = j['role_here'] == null ? null : roleFrom(j['role_here']);
 }
 
-/// Invito di una scuola ricevuto da chi ha già un account.
+/// Invito di una scuola ricevuto da chi ha già un account: da studente (con
+/// i corsi) o da insegnante.
 class MyStudentInvite {
   final int id;
   final int schoolId;
   final String schoolName;
+  final Role role;
   final List<String> courseNames;
   final String invitedBy;
   MyStudentInvite.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         schoolId = j['school_id'],
         schoolName = j['school_name'],
-        courseNames = [for (final c in j['course_names'] as List) c as String],
+        role = roleFrom(j['role'] ?? 'student'),
+        courseNames = [
+          for (final c in (j['course_names'] ?? []) as List) c as String
+        ],
         invitedBy = j['invited_by'] ?? '';
 }

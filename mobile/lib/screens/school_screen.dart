@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +9,7 @@ import '../api.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets/ui.dart';
+import 'new_student_screen.dart' show shareOnWhatsApp;
 
 /// Gestione di una scuola per il gestore: membri e inviti per gli insegnanti.
 class SchoolScreen extends StatefulWidget {
@@ -75,44 +78,134 @@ class _SchoolScreenState extends State<SchoolScreen> {
     }
   }
 
+  /// Come per gli studenti: nome ed email, all'insegnante arriva l'email.
   Future<void> _newInvite() async {
-    final note = await askText(context,
-        title: 'Invita un insegnante',
-        label: 'Per chi è? (promemoria, facoltativo)',
-        confirm: 'Crea codice');
-    if (note == null) return;
+    final data = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _TeacherInviteDialog(schoolId: _schoolId),
+    );
+    if (data == null) return;
     await _run(() async {
-      final inv = await _api.createInvite(_schoolId, note);
-      if (mounted) _showCode(inv);
+      final r = await _api.createInvite(_schoolId, data.$1, data.$2);
+      if (mounted) await _showResult(r);
     });
   }
 
-  void _showCode(Invite inv) {
-    showDialog(
+  /// Esito dell'invito: email partita o codice/link da condividere.
+  Future<void> _showResult(InviteResult r) {
+    final inv = r.invite;
+    final school = widget.membership.schoolName;
+    return showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Invito ${roleLabel(inv.role).toLowerCase()}'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          SelectableText(inv.code,
-              style: const TextStyle(
-                  fontSize: 26, letterSpacing: 3, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          Text(
-              'Monouso, valido fino al ${DateFormat('d/M/y').format(inv.expiresAt)}.\n'
-              'Chi è nuovo lo inserisce in "Registrati" nel campo del codice; '
-              'chi ha già un account in Profilo → "Ho un codice".'),
-        ]),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: inv.code));
-              Navigator.pop(ctx);
-            },
-            child: const Text('Copia'),
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final emailLine = r.emailSent
+            ? 'Email inviata a ${inv.email}.'
+            : 'Email non inviata: ${r.emailError ?? 'errore sconosciuto'}.';
+        return AlertDialog(
+          icon: Icon(r.emailSent ? Icons.mark_email_read : Icons.info_outline),
+          title: Text(r.emailSent ? 'Invito inviato' : 'Invito creato'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('$emailLine\n\n'
+                '${inv.existingAccount ? 'Ha già un account: dovrà solo accettare l\'invito nell\'app.\n\n' : ''}'
+                '${r.emailSent ? 'Se non la trova, controlla lo spam oppure condividi il codice.' : 'Condividi tu il codice o il link:'}'),
+            const SizedBox(height: 12),
+            SelectableText(inv.code,
+                style: theme.textTheme.headlineSmall
+                    ?.copyWith(letterSpacing: 3, fontWeight: FontWeight.bold)),
+            Text('Valido fino al ${DateFormat('d/M/y').format(inv.expiresAt)}',
+                style: theme.textTheme.bodySmall),
+          ]),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: inv.shareText(school)));
+                showInfo(ctx, 'Messaggio copiato');
+              },
+              child: const Text('Copia'),
+            ),
+            TextButton(
+              onPressed: () => shareOnWhatsApp(inv.shareText(school)),
+              child: const Text('WhatsApp'),
+            ),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Fatto')),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _inviteActions(Invite inv) async {
+    final school = widget.membership.schoolName;
+    final hasEmail = inv.email.isNotEmpty;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+            title: Text(inv.name.isNotEmpty ? inv.name : inv.code),
+            subtitle: Text([
+              if (hasEmail) inv.email,
+              'Codice ${inv.code}',
+            ].join('\n')),
+            isThreeLine: hasEmail,
           ),
-        ],
+          if (hasEmail) ...[
+            ListTile(
+              leading: const Icon(Icons.chat_outlined),
+              title: const Text('Condividi su WhatsApp'),
+              onTap: () => Navigator.pop(ctx, 'whatsapp'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copia il messaggio con il link'),
+              onTap: () => Navigator.pop(ctx, 'copy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.forward_to_inbox),
+              title: const Text('Rimanda l\'email'),
+              subtitle: const Text('Rinnova anche la scadenza del codice'),
+              onTap: () => Navigator.pop(ctx, 'resend'),
+            ),
+          ] else
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copia il codice'),
+              onTap: () => Navigator.pop(ctx, 'code'),
+            ),
+          ListTile(
+            leading: Icon(Icons.delete_outline,
+                color: Theme.of(ctx).colorScheme.error),
+            title: const Text('Annulla l\'invito'),
+            onTap: () => Navigator.pop(ctx, 'cancel'),
+          ),
+        ]),
       ),
     );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'whatsapp':
+        await shareOnWhatsApp(inv.shareText(school));
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: inv.shareText(school)));
+        if (mounted) showInfo(context, 'Messaggio copiato');
+      case 'code':
+        await Clipboard.setData(ClipboardData(text: inv.code));
+        if (mounted) showInfo(context, 'Codice copiato');
+      case 'resend':
+        await _run(() async {
+          final r = await _api.resendInvite(inv.id);
+          if (mounted) await _showResult(r);
+        });
+      case 'cancel':
+        if (await confirmDialog(context, 'Annullare l\'invito?',
+            'Il codice${inv.name.isNotEmpty ? ' di ${inv.name}' : ''} smetterà di funzionare.',
+            confirm: 'Annulla invito')) {
+          await _run(() => _api.revokeInvite(inv.id));
+        }
+    }
   }
 
   @override
@@ -164,23 +257,21 @@ class _SchoolScreenState extends State<SchoolScreen> {
                       ),
                     const Divider(),
                     if (pending.isNotEmpty) ...[
-                      const ListTile(title: Text('Inviti in attesa')),
+                      const ListTile(title: Text('Insegnanti invitati')),
                       for (final i in pending)
                         ListTile(
                           leading: const Icon(Icons.mail_outline),
-                          title: Text(i.code),
+                          title: Text(i.name.isNotEmpty ? i.name : i.code),
                           subtitle: Text([
+                            if (i.email.isNotEmpty) i.email,
                             roleLabel(i.role),
                             if (i.note.isNotEmpty) i.note,
-                            'scade ${DateFormat('d/M').format(i.expiresAt)}',
+                            i.expired
+                                ? 'scaduto: rimandalo'
+                                : 'scade ${DateFormat('d/M').format(i.expiresAt)}',
                           ].join(' · ')),
-                          onTap: () => _showCode(i),
-                          trailing: IconButton(
-                            tooltip: 'Revoca',
-                            icon: const Icon(Icons.close),
-                            onPressed: () =>
-                                _run(() => _api.revokeInvite(i.id)),
-                          ),
+                          onTap: () => _inviteActions(i),
+                          trailing: const Icon(Icons.more_vert),
                         ),
                       const Divider(),
                     ],
@@ -288,4 +379,137 @@ class _DocTypeDialogState extends State<_DocTypeDialog> {
           ),
         ],
       );
+}
+
+/// Nome ed email dell'insegnante da invitare. Se l'email ha già un account
+/// il nome è il suo e non si cambia.
+class _TeacherInviteDialog extends StatefulWidget {
+  final int schoolId;
+  const _TeacherInviteDialog({required this.schoolId});
+  @override
+  State<_TeacherInviteDialog> createState() => _TeacherInviteDialogState();
+}
+
+class _TeacherInviteDialogState extends State<_TeacherInviteDialog> {
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  AccountLookup? _account;
+  Timer? _debounce;
+  String _checked = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _name.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
+  bool get _validEmail {
+    final e = _email.text.trim();
+    return e.contains('@') && e.contains('.');
+  }
+
+  void _emailChanged(String _) {
+    setState(() {});
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _checkEmail);
+  }
+
+  Future<void> _checkEmail() async {
+    final email = _email.text.trim().toLowerCase();
+    if (email == _checked) return;
+    _checked = email;
+    final wasAccount = _account?.exists == true;
+    if (!_validEmail) {
+      setState(() {
+        _account = null;
+        if (wasAccount) _name.clear();
+      });
+      return;
+    }
+    try {
+      final found = await context
+          .read<Session>()
+          .api
+          .accountLookup(widget.schoolId, email);
+      if (!mounted || _email.text.trim().toLowerCase() != email) return;
+      setState(() {
+        _account = found;
+        if (found.exists) {
+          _name.text = found.name;
+        } else if (wasAccount) {
+          _name.clear();
+        }
+      });
+    } catch (_) {
+      // Se il controllo non riesce si scrive il nome a mano.
+    }
+  }
+
+  /// (testo, è un errore)
+  (String, bool) get _hint {
+    final a = _account;
+    if (a == null || !a.exists) {
+      return (
+        'Gli arriverà un\'email con il link per creare l\'account',
+        false
+      );
+    }
+    return switch (a.roleHere) {
+      null => (
+          'Ha già un account: dovrà solo accettare l\'invito nell\'app',
+          false
+        ),
+      Role.student => (
+          'È studente della scuola: accettando diventa insegnante',
+          false
+        ),
+      _ => ('È già insegnante di questa scuola', true),
+    };
+  }
+
+  bool get _canSend => _validEmail && _name.text.trim().isNotEmpty && !_hint.$2;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final (hint, error) = _hint;
+    final known = _account?.exists == true;
+    return AlertDialog(
+      title: const Text('Invita un insegnante'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(
+          controller: _email,
+          autofocus: true,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Email'),
+          onChanged: _emailChanged,
+        ),
+        TextField(
+          controller: _name,
+          enabled: !known,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Nome e cognome'),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        Text(hint,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: error ? theme.colorScheme.error : null)),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annulla')),
+        FilledButton(
+          onPressed: _canSend
+              ? () => Navigator.pop(
+                  context, (_name.text.trim(), _email.text.trim()))
+              : null,
+          child: const Text('Invia l\'invito'),
+        ),
+      ],
+    );
+  }
 }

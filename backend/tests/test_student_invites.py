@@ -132,7 +132,7 @@ def test_without_email_resend_and_cancel(client, login, register):
 def test_student_in_more_schools(client, login, register, outbox):
     school, root, teacher, course = setup_school(client, login, register)
     other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
-    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher", "name": "X", "email": "other@example.com"}, headers=root).json()["invite"]
     other_teacher = register("other@example.com", invite_code=inv["code"])
     tango = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"},
                         headers=other_teacher).json()

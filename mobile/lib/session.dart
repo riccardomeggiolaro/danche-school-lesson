@@ -27,10 +27,8 @@ class Session extends ChangeNotifier {
   List<SchoolDocs> myDocs = [];
 
   /// Documenti obbligatori da caricare o ricaricare, in tutte le scuole.
-  int get docsToDo => myDocs
-      .expand((s) => s.slots)
-      .where((d) => d.needsAction)
-      .length;
+  int get docsToDo =>
+      myDocs.expand((s) => s.slots).where((d) => d.needsAction).length;
 
   int docsToDoIn(int? schoolId) => myDocs
       .where((s) => s.schoolId == schoolId)
@@ -75,8 +73,13 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> refreshInvites() async {
-    invites =
-        me == null || me!.isSuperadmin ? [] : await api.myStudentInvites();
+    if (me == null || me!.isSuperadmin) {
+      invites = [];
+    } else {
+      final (teacher, student) =
+          (await api.myTeacherInvites(), await api.myStudentInvites());
+      invites = [...teacher, ...student];
+    }
     notifyListeners();
   }
 

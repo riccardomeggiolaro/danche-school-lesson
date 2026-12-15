@@ -313,7 +313,11 @@ def lookup(code: str = Query(min_length=4, max_length=32), db: Session = Depends
         teacher = db.scalar(select(Invite).where(Invite.code == normalize_code(code)))
         if teacher is not None and teacher.used_at is None and \
                 _aware(teacher.expires_at) >= datetime.now(timezone.utc):
-            return InviteLookupOut(role=teacher.role.value, school_name=teacher.school.name)
+            return InviteLookupOut(
+                role=teacher.role.value, school_name=teacher.school.name,
+                name=teacher.name, email=teacher.email,
+                existing_account=_has_account(db, teacher.email) if teacher.email else False,
+            )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invito non trovato")
     courses = db.scalars(select(Course).where(Course.id.in_(inv.course_id_list)).order_by(Course.name))
     return InviteLookupOut(

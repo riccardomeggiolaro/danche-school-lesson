@@ -8,8 +8,8 @@ def setup_school(client, login, register):
     root = login("root@example.com", "rootpassword")
     school = client.post("/api/schools", json={"name": "Scuola Danza"}, headers=root).json()
     inv_t = client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
-    ).json()
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "teacher@example.com"}, headers=root
+    ).json()["invite"]
     teacher = register("teacher@example.com", invite_code=inv_t["code"].lower())
     course = client.post(
         f"/api/schools/{school['id']}/courses", json={"name": "Hip hop"}, headers=teacher
@@ -73,7 +73,7 @@ def test_other_school_isolated(client, login, register):
     school, admin, teacher, course = setup_school(client, login, register)
     root = login("root@example.com", "rootpassword")
     other = client.post("/api/schools", json={"name": "Altra"}, headers=root).json()
-    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "other@example.com"}, headers=root).json()["invite"]
     other_teacher = register("other@example.com", invite_code=inv["code"])
     r = client.post(f"/api/courses/{course['id']}/lessons", json={
         "title": "x", "lesson_date": TODAY, "video_url": VIDEO,
@@ -82,7 +82,7 @@ def test_other_school_isolated(client, login, register):
     assert client.get(f"/api/schools/{school['id']}/members", headers=other_teacher).status_code == 403
     # Un insegnante non gestisce gli inviti.
     assert client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=teacher
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "x@example.com"}, headers=teacher
     ).status_code == 403
 
 
@@ -113,7 +113,7 @@ def test_video_url_validation(client, login, register):
 def test_no_school_admins(client, login, register):
     school, root, teacher, course = setup_school(client, login, register)
     sid = school["id"]
-    r = client.post(f"/api/schools/{sid}/invites", json={"role": "admin"}, headers=root)
+    r = client.post(f"/api/schools/{sid}/invites", json={"role": "admin", "name": "A", "email": "a@example.com"}, headers=root)
     assert r.status_code == 422
     me = client.get("/api/me", headers=teacher).json()
     r = client.put(f"/api/schools/{sid}/members/{me['id']}", json={"role": "admin"}, headers=root)
@@ -139,7 +139,7 @@ def test_owner_manages_schools(client, login, register):
     assert client.get(f"/api/courses/{course['id']}", headers=root).status_code == 404
     # L'insegnante può eliminare i corsi della sua scuola.
     c2 = client.post(f"/api/schools/{other['id']}/courses", json={"name": "Tango"}, headers=root).json()
-    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    inv = client.post(f"/api/schools/{other['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "t2@example.com"}, headers=root).json()["invite"]
     t2 = register("t2@example.com", invite_code=inv["code"])
     assert client.delete(f"/api/courses/{c2['id']}", headers=t2).status_code == 204
 
@@ -158,7 +158,7 @@ def test_register_with_course_code(client, login, register):
 
 def test_owner_has_no_school_roles(client, login, register):
     school, root, teacher, course = setup_school(client, login, register)
-    inv = client.post(f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root).json()
+    inv = client.post(f"/api/schools/{school['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "x@example.com"}, headers=root).json()["invite"]
     r = client.post("/api/invites/accept", json={"code": inv["code"]}, headers=root)
     assert r.status_code == 400
     r = client.post("/api/courses/join", json={"code": course["enroll_code"]}, headers=root)
@@ -193,8 +193,8 @@ def test_one_code_field_role_from_invite(client, login, register):
     """In registrazione c'è un solo codice: è l'invito a decidere il ruolo."""
     school, root, teacher, course = setup_school(client, login, register)
     inv = client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
-    ).json()
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "nuovo.ins@example.com"}, headers=root
+    ).json()["invite"]
 
     look = client.get("/api/student-invites/lookup", params={"code": inv["code"]}).json()
     assert look["role"] == "teacher" and look["school_name"] == "Scuola Danza"
@@ -229,8 +229,8 @@ def test_existing_user_uses_teacher_invite_from_app(client, login, register):
     school, root, teacher, course = setup_school(client, login, register)
     user = register("gia.registrato@example.com")
     inv = client.post(
-        f"/api/schools/{school['id']}/invites", json={"role": "teacher"}, headers=root
-    ).json()
+        f"/api/schools/{school['id']}/invites", json={"role": "teacher", "name": "Ins", "email": "gia.registrato@example.com"}, headers=root
+    ).json()["invite"]
     r = client.post("/api/courses/join", json={"code": inv["code"]}, headers=user)
     assert r.status_code == 201, r.text
     assert r.json()["role"] == "teacher"
